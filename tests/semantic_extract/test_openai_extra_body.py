@@ -117,6 +117,14 @@ def test_non_dict_extra_body_is_rejected():
         provider.generate("prompt", extra_body="not-a-dict")
 
 
+def test_generate_typed_rejects_non_dict_extra_body_before_retrying():
+    provider = _provider()
+    provider.client = MagicMock()
+
+    with pytest.raises(ValueError, match="extra_body"):
+        provider.generate_typed("prompt", _Point, extra_body="not-a-dict")
+
+
 def test_non_dict_provider_level_extra_body_is_rejected():
     with patch.object(OpenAIProvider, "_init_client", return_value=None):
         with pytest.raises(ValueError, match="extra_body"):
@@ -131,10 +139,12 @@ def test_generation_cache_params_include_extra_body():
     assert params == {"extra_body": {"custom": 1}}
 
 
-def test_cache_keys_differ_for_different_extra_body():
-    first = methods._result_cache._generate_key("same text", extra_body={"a": 1})
-    second = methods._result_cache._generate_key("same text", extra_body={"a": 2})
+def test_generation_cache_params_separate_different_extra_body():
+    first = methods._generation_cache_params({"extra_body": {"a": 1}})
+    second = methods._generation_cache_params({"extra_body": {"a": 2}})
 
+    assert first == {"extra_body": {"a": 1}}
+    assert second == {"extra_body": {"a": 2}}
     assert first != second
 
 

@@ -401,6 +401,13 @@ class BaseProvider:
         """
         provider_name = self.__class__.__name__
 
+        # Reject an invalid extra_body before entering the instructor retry
+        # path; otherwise it is retried and surfaces as a generic generation
+        # failure instead of the configuration error it is.
+        extra_body = kwargs.get("extra_body")
+        if extra_body is not None and not isinstance(extra_body, dict):
+            raise ValueError("extra_body must be a dictionary of request fields")
+
         # Try using instructor first if available
         if instructor:
             try:
