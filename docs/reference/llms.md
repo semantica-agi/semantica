@@ -589,10 +589,10 @@ for text in texts:
 The OpenAI SDK defaults to 600 seconds per request. Long prompts or reasoning models served through an OpenAI-compatible endpoint can exceed that, so raise it with `timeout=` (seconds, or an `httpx.Timeout`). The value goes to the OpenAI client and applies to every request from that provider. Extractors forward the same keyword to the provider they build:
 
 ```python
-from semantica.semantic_extract import NERExtractor
+from semantica.semantic_extract import TripletExtractor
 
-ner = NERExtractor(
-    method="llm",
+extractor = TripletExtractor(
+    method=["llm", "pattern"],
     provider="openai",
     llm_model="qwen3.8-27b",
     base_url="http://localhost:8000/v1",
