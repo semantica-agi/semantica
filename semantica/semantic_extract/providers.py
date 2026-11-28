@@ -394,13 +394,10 @@ class BaseProvider:
                         )
                     elif hasattr(instructor, "from_provider"):
                         try:
-                            provider_kwargs = {
-                                "provider": f"openai/{kwargs.get('model', self.model)}",
-                                "api_key": self.api_key,
-                            }
-                            if getattr(self, "timeout", None) is not None:
-                                provider_kwargs["timeout"] = self.timeout
-                            client = instructor.from_provider(**provider_kwargs)
+                            client = instructor.from_provider(
+                                provider=f"openai/{kwargs.get('model', self.model)}",
+                                api_key=self.api_key,
+                            )
                         except Exception:
                             client = instructor.from_openai(self.client)
                     else:
