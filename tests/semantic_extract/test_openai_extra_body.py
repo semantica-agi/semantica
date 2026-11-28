@@ -12,7 +12,6 @@ from pydantic import BaseModel
 
 from semantica.semantic_extract import methods, providers
 from semantica.semantic_extract.providers import OpenAIProvider
-from semantica.semantic_extract.schemas import EntitiesResponse
 
 
 class _Point(BaseModel):
@@ -196,17 +195,20 @@ def test_extra_body_reaches_the_serialized_request():
     assert captured["body"]["stream"] is False
 
 
-def test_extractor_forwards_extra_body_to_the_provider(monkeypatch):
-    fake_provider = MagicMock()
-    fake_provider.is_available.return_value = True
-    fake_provider.generate_typed.return_value = EntitiesResponse(entities=[])
-    captured = {}
+def test_extractor_sends_extra_body_through_the_openai_provider(monkeypatch):
+    with patch.object(OpenAIProvider, "_init_client", return_value=None):
+        provider = OpenAIProvider(api_key="fake")
+    client = MagicMock()
+    client.chat.completions.create.return_value.choices[0].message.content = (
+        '{"entities": []}'
+    )
+    provider.client = client
 
-    def fake_create_provider(name, model=None, **kwargs):
-        captured["kwargs"] = kwargs
-        return fake_provider
+    def typed_via_structured(prompt, schema, **kwargs):
+        return schema(**provider.generate_structured(prompt, **kwargs))
 
-    monkeypatch.setattr(methods, "create_provider", fake_create_provider)
+    provider.generate_typed = typed_via_structured
+    monkeypatch.setattr(methods, "create_provider", lambda *args, **kwargs: provider)
     methods._result_cache.clear("entities")
 
     methods.extract_entities_llm(
@@ -216,6 +218,5 @@ def test_extractor_forwards_extra_body_to_the_provider(monkeypatch):
         extra_body={"custom_option": {"enabled": True}},
     )
 
-    assert captured["kwargs"]["extra_body"] == {"custom_option": {"enabled": True}}
-    call_kwargs = fake_provider.generate_typed.call_args.kwargs
+    call_kwargs = client.chat.completions.create.call_args.kwargs
     assert call_kwargs["extra_body"] == {"custom_option": {"enabled": True}}
