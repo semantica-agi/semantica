@@ -21,7 +21,7 @@ icon: "sitemap"
 | `OntologyGenerator` | Auto-generate ontologies from KG data (5-stage pipeline) |
 | `LLMOntologyGenerator` | LLM-powered ontology generation for complex domains |
 | `SHACLGenerator` | Generate SHACL shapes from an ontology or KG schema |
-| `OntologyValidator` | Check an ontology dict or file for consistency and satisfiability: returns `ValidationResult` |
+| `OntologyValidator` | Structural checks on an ontology dict, returning `ValidationResult`. Its `consistent` and `satisfiable` flags are placeholders and always `True` |
 | `OntologyQualityGate` | Run deterministic ontology/KG quality checks for CI |
 | `OWLGenerator` | Serialize ontologies to Turtle, RDF/XML, JSON-LD |
 | `NamespaceManager` | IRI generation, prefix management, and namespace binding |
@@ -153,14 +153,18 @@ Generate SHACL shapes from an ontology and validate any graph against them:
 ```python
 from semantica.ontology import (
     OntologyEngine,
+    SHACLGenerator,
     SHACLValidationReport,
     SHACLViolation,
 )
 
 engine = OntologyEngine(base_uri="https://example.org/ontology/")
 
-# Serialize SHACL shapes derived from the ontology
-shapes_ttl = engine.to_shacl(ontology, format="turtle")
+# Generate shapes from the ontology. serialize() takes the SHACLGraph, which
+# is a plain dataclass and carries no methods of its own.
+generator  = SHACLGenerator()
+shapes     = generator.generate(ontology)
+shapes_ttl = generator.serialize(shapes, format="turtle")
 
 # Validate a graph against those shapes. Pass shacl= to reuse shapes you
 # already hold, or ontology= to have them generated for this call -- passing
@@ -178,14 +182,19 @@ if not report.conforms:
 `validate_graph` needs the `shacl` extra (`pip install semantica[shacl]`) and
 raises `ImportError` without it.
 
-`SHACLGenerator().generate(ontology)` is the structural view of the same
-shapes: it returns a `SHACLGraph` dataclass you can inspect through
-`node_shapes`, `prefixes`, `class_iris` and `property_iris`. It carries no
-serializer, so use `to_shacl` (or `export_shacl` to write a file) when you
-want the shapes as text.
+`generate` returns a `SHACLGraph` dataclass — `node_shapes`, `prefixes`,
+`class_iris`, `property_iris` — which you can inspect directly. Serializing it
+is `generator.serialize(shapes, ...)`, not `shapes.serialize(...)`:
+`SHACLGraph` has no methods.
 
-`OntologyValidator` is a different check: it takes an ontology, not a graph,
-and reports consistency and satisfiability.
+`engine.to_shacl(ontology, format="turtle")` does both steps in one call and
+returns the same string, for when you do not need the `SHACLGraph` itself.
+`engine.export_shacl(ontology, path)` writes it to a file.
+
+`OntologyValidator` is a different check: it takes an ontology rather than a
+graph, and its structural pass only adds warnings for missing `classes` and
+`properties` keys. Its `consistent` and `satisfiable` flags are not computed —
+they are left at `True` — so do not read them as a reasoning result.
 
 ### Validation Report Fields
 
