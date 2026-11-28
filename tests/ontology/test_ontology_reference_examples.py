@@ -103,12 +103,13 @@ def test_shacl_validation_block_runs():
     assert isinstance(namespace["report"], SHACLValidationReport)
 
 
-def test_shacl_graph_carries_no_serializer():
-    """Why the block uses ``to_shacl``, not ``generate(...).serialize(...)``.
+def test_serializing_shapes_is_a_generator_method_not_a_graph_method():
+    """The receiver, which is what the page got wrong.
 
-    ``SHACLGenerator.generate`` returns a plain dataclass. The page used to
-    call ``.serialize(format="turtle")`` on it, which is an AttributeError on
-    the third line of the example.
+    ``SHACLGenerator.generate`` returns a plain dataclass, so the page's
+    ``shapes.serialize(format="turtle")`` was an AttributeError on the third
+    line of the example. ``serialize`` is real -- it lives on the generator
+    and takes the graph.
     """
     from semantica.ontology import OntologyEngine, SHACLGenerator
     from semantica.ontology.ontology_generator import SHACLGraph
@@ -116,14 +117,21 @@ def test_shacl_graph_carries_no_serializer():
     engine = OntologyEngine(base_uri="https://example.org/ontology/")
     ontology = engine.from_data(SAMPLE_DATA)
 
-    shapes = SHACLGenerator().generate(ontology)
+    generator = SHACLGenerator()
+    shapes = generator.generate(ontology)
     assert isinstance(shapes, SHACLGraph)
     assert not hasattr(shapes, "serialize")
-    # The fields the page now points readers at instead.
+    # The fields the page points readers at for the structural view.
     for field in ("node_shapes", "prefixes", "class_iris", "property_iris"):
         assert hasattr(shapes, field), field
 
-    assert isinstance(engine.to_shacl(ontology, format="turtle"), str)
+    serialized = generator.serialize(shapes, format="turtle")
+    assert "sh:NodeShape" in serialized
+    # The page says to_shacl returns the same string. Pin that, so the claim
+    # cannot quietly stop being true.
+    assert serialized.strip() == engine.to_shacl(
+        ontology, format="turtle"
+    ).strip()
 
 
 def test_ontology_validator_takes_an_ontology_not_a_graph():
@@ -145,6 +153,39 @@ def test_ontology_validator_takes_an_ontology_not_a_graph():
     assert isinstance(result, ValidationResult)
     for field in ("valid", "consistent", "satisfiable", "errors", "warnings"):
         assert hasattr(result, field), field
+
+
+def test_consistency_and_satisfiability_are_not_computed():
+    """Pins the caveat the page now carries, found by review on #2307.
+
+    The reasoning branches in ``validate`` are ``pass``, and
+    ``ValidationResult`` defaults every flag to True, so a contradictory
+    ontology comes back clean. The page says so rather than repeating the
+    docstring's intent -- an earlier draft of it claimed the class "checks
+    consistency and satisfiability", which is what the code means to do and
+    not what it does.
+    """
+    from semantica.ontology import OntologyValidator
+
+    # Person is declared both a subclass of Agent and disjoint with it.
+    contradictory = {
+        "classes": [
+            {"name": "Agent"},
+            {"name": "Person", "parent": "Agent", "disjoint_with": ["Agent"]},
+        ],
+        "properties": [
+            {"name": "knows", "domain": "Person", "range": "Person"},
+        ],
+    }
+
+    result = OntologyValidator().validate(contradictory)
+    assert result.consistent is True
+    assert result.satisfiable is True
+    assert result.errors == []
+
+    # Not a reasoning result: the flags are untouched defaults, so they read
+    # the same way for input that is not an ontology at all.
+    assert OntologyValidator().validate({}).consistent is True
 
 
 def test_validate_graph_rejects_both_shacl_and_ontology():
