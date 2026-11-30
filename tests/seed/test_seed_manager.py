@@ -83,5 +83,61 @@ class TestSeedDataManager(unittest.TestCase):
         self.assertEqual(records[0]["name"], "Alice")
         self.assertEqual(records[0]["entity_type"], "Person")
 
+    def test_integrate_with_extracted_relationships_follow_merge_strategy(self):
+        seed_rel = {
+            "source_id": "alice",
+            "target_id": "acme",
+            "type": "WORKS_FOR",
+            "role": "Engineer",
+            "since": "2019",
+        }
+        extracted_rel = {
+            "source_id": "alice",
+            "target_id": "acme",
+            "type": "WORKS_FOR",
+            "role": "Senior Engineer",
+            "confidence": 0.92,
+        }
+        seed_only = {"source_id": "alice", "target_id": "berlin", "type": "LIVES_IN"}
+        extracted_only = {
+            "source_id": "acme",
+            "target_id": "berlin",
+            "type": "LOCATED_IN",
+        }
+        seed_data = {
+            "entities": [{"id": "alice"}, {"id": "acme"}],
+            "relationships": [seed_rel, seed_only],
+        }
+        extracted_data = {
+            "entities": [{"id": "acme"}, {"id": "berlin"}],
+            "relationships": [extracted_rel, extracted_only],
+        }
+        expected = {
+            "seed_first": seed_rel,
+            "extracted_first": extracted_rel,
+            "merge": {
+                "source_id": "alice",
+                "target_id": "acme",
+                "type": "WORKS_FOR",
+                "role": "Engineer",
+                "since": "2019",
+                "confidence": 0.92,
+            },
+        }
+
+        for strategy, shared in expected.items():
+            with self.subTest(strategy=strategy):
+                integrated = self.manager.integrate_with_extracted(
+                    seed_data, extracted_data, merge_strategy=strategy
+                )
+                relationships = integrated["relationships"]
+
+                self.assertEqual(len(relationships), 3)
+                works_for = [r for r in relationships if r["type"] == "WORKS_FOR"]
+                self.assertEqual(works_for, [shared])
+                self.assertIn(seed_only, relationships)
+                self.assertIn(extracted_only, relationships)
+
+
 if __name__ == "__main__":
     unittest.main()
