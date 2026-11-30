@@ -296,21 +296,53 @@ class ValidationResult:
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
 
+
+# Names that may appear as a property domain/range without being classes
+# defined in the ontology: XML Schema datatypes, OWL built-ins, and any
+# prefixed name or IRI (which refers to an external vocabulary).
+_BUILTIN_REFERENCES = frozenset({
+    "string", "integer", "boolean", "number", "date", "dateTime",
+    "float", "double", "decimal", "anyURI", "langString",
+    "owl:Thing", "owl:Nothing", "rdfs:Resource", "rdfs:Literal",
+    "xsd:string", "xsd:integer", "xsd:boolean", "xsd:decimal",
+    "xsd:float", "xsd:double", "xsd:date", "xsd:dateTime", "xsd:anyURI",
+})
+
+
+def _reference_names(value: Any) -> Optional[List[str]]:
+    """Return the referenced names in a field, or None if it is not a string or a list of strings."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return list(value)
+    return None
+
+
+def _is_external_reference(name: str) -> bool:
+    """True for built-ins, prefixed names (``xsd:string``) and IRIs."""
+    return name in _BUILTIN_REFERENCES or ":" in name or "/" in name
+
+
 class OntologyValidator:
     """
     Validator for checking ontology consistency and validity.
-    
-    Supports symbolic reasoning and structural validation.
+
+    Consistency and satisfiability are checked structurally, from the class
+    hierarchy declared in the ontology dict (``parent`` / ``subClassOf`` and
+    ``disjoint_with``). No external reasoner is required, so these checks run
+    offline. They cannot prove full OWL consistency (that needs individuals
+    and a real reasoner); they catch the contradictions that can be read off
+    the declared hierarchy, which is what the flags report.
     """
-    
-    def __init__(self, 
-                 reasoner: str = "hermit", 
-                 check_consistency: bool = True, 
+
+    def __init__(self,
+                 reasoner: str = "hermit",
+                 check_consistency: bool = True,
                  check_satisfiability: bool = True,
                  **kwargs):
         """
         Initialize the validator.
-        
+
         Args:
             reasoner: Reasoner to use ('hermit', 'pellet', 'auto')
             check_consistency: Whether to check logical consistency
@@ -323,78 +355,400 @@ class OntologyValidator:
         self.check_satisfiability = check_satisfiability
         self.config = kwargs
 
-    def validate(self, ontology: Union[Dict[str, Any], str]) -> ValidationResult:
+    def validate(
+        self, ontology: Union[Dict[str, Any], str], **kwargs
+    ) -> ValidationResult:
         """
         Validate an ontology structure or file.
-        
+
         Args:
-            ontology: Ontology dictionary or path to ontology file
-            
+            ontology: Ontology dictionary or path to ontology file (JSON or YAML)
+            **kwargs: Extra options accepted for caller compatibility and ignored
+
         Returns:
-            ValidationResult object
+            ValidationResult object. ``valid`` is False when any error was
+            recorded; ``consistent`` is False when the declared hierarchy
+            contradicts itself; ``satisfiable`` is False when some class
+            cannot have instances under the declared hierarchy.
         """
         self.logger.info(f"Validating ontology using {self.reasoner} reasoner")
-        
+
         result = ValidationResult()
-        
-        # Placeholder implementation for now
-        # In a real implementation, this would load owlready2 or similar
-        
+
         try:
             if isinstance(ontology, dict):
-                self._validate_structure(ontology, result)
-            
-            # Simulate reasoning checks
+                data = ontology
+            elif isinstance(ontology, str):
+                data = self._load_ontology_file(ontology, result)
+                if data is None:
+                    return result
+            else:
+                result.valid = False
+                result.errors.append(
+                    "Ontology must be a dict or a file path, got "
+                    f"{type(ontology).__name__}."
+                )
+                return result
+
+            classes, _properties = self._validate_structure(data, result)
+
             if self.check_consistency:
-                # Logic to check consistency would go here
-                pass
-                
+                self._check_consistency(classes, result)
+
             if self.check_satisfiability:
-                # Logic to check satisfiability would go here
-                pass
-                
+                self._check_satisfiability(classes, result)
+
+            if result.errors:
+                result.valid = False
+
         except Exception as e:
             self.logger.error(f"Validation failed: {str(e)}")
             result.valid = False
             result.errors.append(str(e))
-            
+
         return result
 
-    def _validate_structure(self, ontology: Dict[str, Any], result: ValidationResult):
-        """Basic structural validation."""
-        if "classes" not in ontology:
-            result.warnings.append("Ontology has no classes defined")
-            
-        if "properties" not in ontology:
+    def _load_ontology_file(
+        self, path: str, result: ValidationResult
+    ) -> Optional[Dict[str, Any]]:
+        """Load an ontology dict from a JSON or YAML file path. Returns None on failure."""
+        from pathlib import Path
+
+        file_path = Path(path)
+        if not file_path.exists():
+            result.valid = False
+            result.errors.append(f"Ontology file not found: {path}")
+            return None
+
+        text = file_path.read_text(encoding="utf-8")
+        parse_error = None
+        try:
+            import json
+
+            data = json.loads(text)
+        except ValueError as exc:
+            parse_error = exc
+            data = None
+        if data is None:
+            try:
+                import yaml
+            except ImportError:
+                result.valid = False
+                result.errors.append(
+                    f"Could not parse ontology file {path} as JSON ({parse_error}) "
+                    "and PyYAML is not installed, so YAML could not be tried."
+                )
+                return None
+            try:
+                data = yaml.safe_load(text)
+            except Exception as exc:  # yaml.YAMLError and friends
+                first_line = str(exc).splitlines()[0] if str(exc) else "parse error"
+                result.valid = False
+                result.errors.append(
+                    f"Could not parse ontology file {path} as JSON or YAML: "
+                    f"{first_line}"
+                )
+                return None
+        if not isinstance(data, dict):
+            result.valid = False
+            result.errors.append(
+                f"Ontology file {path} does not contain a JSON/YAML object."
+            )
+            return None
+        return data
+
+    def _validate_structure(
+        self, ontology: Dict[str, Any], result: ValidationResult
+    ) -> tuple:
+        """Check the ontology dict shape. Returns (classes, properties) indexed by name."""
+        classes: Dict[str, Dict[str, Any]] = {}
+        properties: Dict[str, Dict[str, Any]] = {}
+
+        raw_classes = ontology.get("classes")
+        if raw_classes is None:
+            result.errors.append("Ontology has no classes defined")
+        elif not isinstance(raw_classes, list):
+            result.errors.append(
+                "Ontology 'classes' must be a list, got "
+                f"{type(raw_classes).__name__}."
+            )
+        else:
+            for index, entry in enumerate(raw_classes):
+                self._index_entry(entry, index, "class", classes, result)
+
+        raw_properties = ontology.get("properties")
+        if raw_properties is None:
             result.warnings.append("Ontology has no properties defined")
+        elif not isinstance(raw_properties, list):
+            result.errors.append(
+                "Ontology 'properties' must be a list, got "
+                f"{type(raw_properties).__name__}."
+            )
+        else:
+            for index, entry in enumerate(raw_properties):
+                self._index_entry(entry, index, "property", properties, result)
+
+        self._check_references(classes, properties, result)
+        return classes, properties
+
+    def _index_entry(
+        self,
+        entry: Any,
+        index: int,
+        kind: str,
+        index_out: Dict[str, Dict[str, Any]],
+        result: ValidationResult,
+    ) -> None:
+        """Index one class/property entry by name, recording structural errors."""
+        if not isinstance(entry, dict):
+            result.errors.append(
+                f"{kind.capitalize()} at index {index} must be a dict, got "
+                f"{type(entry).__name__}."
+            )
+            return
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            if isinstance(entry.get("uri"), str) and entry["uri"].strip():
+                result.warnings.append(
+                    f"{kind.capitalize()} at index {index} has a uri but no name, "
+                    "so it cannot be referenced by other entries."
+                )
+            else:
+                result.errors.append(
+                    f"{kind.capitalize()} at index {index} has no name."
+                )
+            return
+        if name in index_out:
+            result.errors.append(f"Duplicate {kind} name: '{name}'.")
+            return
+        index_out[name] = entry
+
+    def _check_references(
+        self,
+        classes: Dict[str, Dict[str, Any]],
+        properties: Dict[str, Dict[str, Any]],
+        result: ValidationResult,
+    ) -> None:
+        """Check that parents, disjointness, domains and ranges resolve to known classes."""
+        for name, entry in classes.items():
+            for field_name in ("parent", "subClassOf", "subclassOf", "parent_class"):
+                if field_name not in entry:
+                    continue
+                refs = _reference_names(entry[field_name])
+                if refs is None:
+                    result.errors.append(
+                        f"Class '{name}' field '{field_name}' must be a string or a "
+                        "list of strings."
+                    )
+                    continue
+                for ref in refs:
+                    if ref not in classes and not _is_external_reference(ref):
+                        result.errors.append(
+                            f"Class '{name}' has unknown parent '{ref}'."
+                        )
+            for field_name in ("disjoint_with", "disjointWith"):
+                if field_name not in entry:
+                    continue
+                refs = _reference_names(entry[field_name])
+                if refs is None:
+                    result.errors.append(
+                        f"Class '{name}' field '{field_name}' must be a string or a "
+                        "list of strings."
+                    )
+                    continue
+                for ref in refs:
+                    if ref not in classes and not _is_external_reference(ref):
+                        result.errors.append(
+                            f"Class '{name}' is declared disjoint with unknown "
+                            f"class '{ref}'."
+                        )
+
+        for name, entry in properties.items():
+            for field_name in ("domain", "range"):
+                if field_name not in entry:
+                    continue
+                refs = _reference_names(entry[field_name])
+                if refs is None:
+                    result.errors.append(
+                        f"Property '{name}' field '{field_name}' must be a string or "
+                        "a list of strings."
+                    )
+                    continue
+                for ref in refs:
+                    if ref not in classes and not _is_external_reference(ref):
+                        result.errors.append(
+                            f"Property '{name}' {field_name} references unknown "
+                            f"class '{ref}'."
+                        )
+
+    def _hierarchy(self, classes: Dict[str, Dict[str, Any]]) -> tuple:
+        """Return (parents, disjoint) maps with disjointness treated as symmetric."""
+        parents: Dict[str, set] = {}
+        disjoint: Dict[str, set] = {name: set() for name in classes}
+        for name, entry in classes.items():
+            seen = set()
+            for field_name in ("parent", "subClassOf", "subclassOf", "parent_class"):
+                refs = (
+                    _reference_names(entry.get(field_name))
+                    if field_name in entry
+                    else None
+                )
+                if refs:
+                    seen.update(ref for ref in refs if ref in classes)
+            parents[name] = seen
+            for field_name in ("disjoint_with", "disjointWith"):
+                refs = (
+                    _reference_names(entry.get(field_name))
+                    if field_name in entry
+                    else None
+                )
+                if refs:
+                    for ref in refs:
+                        if ref in classes:
+                            disjoint[name].add(ref)
+                            disjoint[ref].add(name)
+        return parents, disjoint
+
+    def _ancestors(self, name: str, parents: Dict[str, set]) -> set:
+        """All transitive parents of a class (cycle-safe)."""
+        found: set = set()
+        stack = list(parents.get(name, ()))
+        while stack:
+            current = stack.pop()
+            if current in found:
+                continue
+            found.add(current)
+            stack.extend(parents.get(current, ()))
+        return found
+
+    def _check_consistency(
+        self, classes: Dict[str, Dict[str, Any]], result: ValidationResult
+    ) -> None:
+        """Flag hierarchy contradictions: cycles, self-disjointness, and a class that is both a subclass of and disjoint with the same class."""
+        parents, disjoint = self._hierarchy(classes)
+
+        for name in classes:
+            if name in disjoint.get(name, set()):
+                result.consistent = False
+                result.errors.append(
+                    f"Class '{name}' is declared disjoint with itself."
+                )
+
+        # Subclass cycles: A -> B -> A makes the two classes equivalent, so
+        # the declared hierarchy contradicts itself.
+        visiting: set = set()
+        visited: set = set()
+
+        def visit(node: str, trail: List[str]) -> None:
+            if node in visited:
+                return
+            if node in visiting:
+                cycle = trail[trail.index(node):] + [node]
+                result.consistent = False
+                result.errors.append(
+                    "Subclass hierarchy contains a cycle: " + " -> ".join(cycle)
+                )
+                return
+            visiting.add(node)
+            for parent in parents.get(node, ()):
+                visit(parent, trail + [node])
+            visiting.discard(node)
+            visited.add(node)
+
+        for name in classes:
+            visit(name, [])
+
+        for name in classes:
+            for ancestor in self._ancestors(name, parents):
+                if ancestor in disjoint.get(name, set()):
+                    result.consistent = False
+                    result.errors.append(
+                        f"Class '{name}' is both a subclass of '{ancestor}' "
+                        f"and declared disjoint with '{ancestor}'."
+                    )
+
+    def _check_satisfiability(
+        self, classes: Dict[str, Dict[str, Any]], result: ValidationResult
+    ) -> None:
+        """Flag classes that cannot have instances: a class (or two of its ancestors) declared disjoint with each other."""
+        parents, disjoint = self._hierarchy(classes)
+
+        for name in classes:
+            group = {name} | self._ancestors(name, parents)
+            conflict = None
+            for first in sorted(group):
+                for second in sorted(group):
+                    if first < second and second in disjoint.get(first, set()):
+                        conflict = (first, second)
+                        break
+                if conflict:
+                    break
+            if conflict:
+                result.satisfiable = False
+                if name in conflict:
+                    other = conflict[0] if conflict[1] == name else conflict[1]
+                    result.errors.append(
+                        f"Class '{name}' is unsatisfiable: it is a subclass "
+                        f"of '{other}' and declared disjoint with '{other}'."
+                    )
+                else:
+                    result.errors.append(
+                        f"Class '{name}' is unsatisfiable: '{conflict[0]}' and "
+                        f"'{conflict[1]}' are disjoint, but '{name}' is a "
+                        "subclass of both."
+                    )
 
     def check_constraint(self, constraint: str) -> bool:
         """
         Check if a specific constraint holds.
-        
+
         Args:
             constraint: Constraint description or SPARQL query
-            
-        Returns:
-            True if constraint is met, False otherwise
-        """
-        # Placeholder implementation
-        return True
 
-def validate_ontology(ontology: Union[Dict[str, Any], str], method: str = "default") -> Dict[str, Any]:
+        Returns:
+            True only if the constraint is a well-formed SPARQL query.
+            Anything else (an empty string, a plain description, or text
+            that does not parse as SPARQL) returns False, because there is
+            nothing checkable to confirm. A description is not a query, so
+            it can never be confirmed to hold.
+        """
+        if not isinstance(constraint, str) or not constraint.strip():
+            return False
+        text = constraint.strip()
+        try:
+            from rdflib.plugins.sparql import prepareQuery
+
+            try:
+                prepareQuery(text)
+            except Exception:
+                return False
+            return True
+        except ImportError:
+            pass
+        # rdflib is not installed: fall back to a structural check.
+        upper = text.upper()
+        keywords = ("SELECT", "ASK", "CONSTRUCT", "DESCRIBE")
+        if not any(upper.startswith(word) for word in keywords):
+            return False
+        return text.count("{") == text.count("}") and "?" in text
+
+
+def validate_ontology(
+    ontology: Union[Dict[str, Any], str], method: str = "default"
+) -> Dict[str, Any]:
     """
     Convenience wrapper for ontology validation.
-    
+
     Args:
         ontology: Ontology to validate
         method: Validation method
-        
+
     Returns:
         Dictionary representation of validation result
     """
     validator = OntologyValidator()
     result = validator.validate(ontology)
-    
+
     return {
         "valid": result.valid,
         "consistent": result.consistent,
