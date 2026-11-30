@@ -97,7 +97,7 @@ def test_long_inline_html_and_email_strings_parse():
 
 
 def test_real_files_and_missing_path_objects_still_work(tmp_path):
-    """Existing file paths (str and Path) and missing Path objects keep behavior."""
+    """Existing paths (str and Path) and missing Path objects keep behavior."""
     json_file = tmp_path / "sample.json"
     json_file.write_text('{"ok": true, "count": 0}', encoding="utf-8")
     assert JSONParser().parse(str(json_file)).data == {"ok": True, "count": 0}
@@ -111,3 +111,6 @@ def test_real_files_and_missing_path_objects_still_work(tmp_path):
 
     with pytest.raises(ValidationError):
         JSONParser().parse(tmp_path / "missing.json")
+
+    with pytest.raises(IsADirectoryError):
+        JSONParser().parse(str(tmp_path))
