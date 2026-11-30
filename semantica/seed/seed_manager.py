@@ -799,12 +799,19 @@ class SeedDataManager:
             for r in extracted_data.get("relationships", [])
         }
 
-        if merge_strategy == "seed_first":
-            integrated["relationships"] = list(seed_rels.values())
-            for key, rel in extracted_rels.items():
-                if key not in seed_rels:
+        if merge_strategy == "extracted_first":
+            integrated["relationships"] = list(extracted_rels.values())
+            for key, rel in seed_rels.items():
+                if key not in extracted_rels:
                     integrated["relationships"].append(rel)
+        elif merge_strategy == "merge":
+            # Merge properties, seed takes precedence for conflicts
+            for key in {**seed_rels, **extracted_rels}:
+                integrated["relationships"].append(
+                    {**extracted_rels.get(key, {}), **seed_rels.get(key, {})}
+                )
         else:
+            # seed_first
             integrated["relationships"] = list(seed_rels.values())
             for key, rel in extracted_rels.items():
                 if key not in seed_rels:
