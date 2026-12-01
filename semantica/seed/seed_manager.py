@@ -246,7 +246,7 @@ class SeedDataManager:
             self.progress_tracker.update_tracking(
                 tracking_id, message="Reading CSV file..."
             )
-            with open(file_path, "r", encoding="utf-8") as f:
+            with open(file_path, "r", encoding="utf-8-sig") as f:
                 # Detect delimiter if not provided
                 if delimiter is None:
                     try:

@@ -88,7 +88,9 @@ class CSVParser:
             raise ValidationError(f"CSV file not found: {file_path}")
 
         has_header = options.get("has_header", True)
-        encoding = options.get("encoding", "utf-8")
+        encoding = options.get("encoding")
+        if encoding is None:
+            encoding = "utf-8-sig"
         skip_rows = options.get("skip_rows", 0)
         max_rows = options.get("max_rows")
 
