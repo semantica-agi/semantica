@@ -278,23 +278,25 @@ class EmailParser:
         if email_message.is_multipart():
             for part in email_message.walk():
                 content_type = part.get_content_type()
-                content_disposition = part.get("Content-Disposition", "")
+                is_attachment = part.get_content_disposition() == "attachment"
 
-                # Check if it's an attachment
-                if "attachment" in content_disposition and extract_attachments:
-                    attachment = self._extract_attachment(part)
-                    if attachment:
-                        body.attachments.append(attachment)
+                # Attachment parts never become the message body
+                if is_attachment:
+                    if extract_attachments:
+                        attachment = self._extract_attachment(part)
+                        if attachment:
+                            body.attachments.append(attachment)
+                    continue
 
-                # Extract text content
-                elif content_type == "text/plain":
+                # Extract text content without letting later inline parts overwrite it
+                if content_type == "text/plain" and body.text is None:
                     payload = part.get_payload(decode=True)
                     if payload:
                         charset = part.get_content_charset() or "utf-8"
                         body.text = payload.decode(charset, errors="ignore")
 
-                # Extract HTML content
-                elif content_type == "text/html":
+                # Extract HTML content without letting later inline parts overwrite it
+                elif content_type == "text/html" and body.html is None:
                     payload = part.get_payload(decode=True)
                     if payload:
                         charset = part.get_content_charset() or "utf-8"
