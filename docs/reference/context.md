@@ -452,12 +452,37 @@ print("Nodes: {}, Edges: {}".format(stats["node_count"], stats["edge_count"]))
 | `stats()` | `Dict` | Node/edge counts, type breakdowns, graph density |
 | `density()` | `float` | Graph density score |
 | `save_to_file(path, format="json")` | `None` | Persist graph as JSON or a Markdown directory |
-| `load_from_file(path, format="json")` | `None` | Replace graph state from JSON or a Markdown directory |
+| `load_from_file(path, format="json", check_withdrawals=False, provenance_store=None)` | `None` | Replace graph state from JSON or a Markdown directory; optionally refuse a snapshot that revives a withdrawn source version |
 | `build_from_conversations(conversations, link_entities)` | `Dict` | Build graph from conversation data |
 | `link_graph(other_graph, source_node_id, target_node_id, link_type)` | `str` | Create cross-graph navigation link; returns `link_id` |
 | `navigate_to(link_id)` | `Tuple` | Follow a cross-graph link to `(target_graph, target_node_id)` |
 | `cross_graph_path(source_node_id, target_graph, target_node_id, max_hops)` | `Dict` | Shortest path across linked graphs |
 | `clear()` | `None` | Reset graph state and all indexes |
+
+### Withdrawal-Checked Snapshot Restore
+
+`load_from_file()` can refuse a snapshot that would revive a source version the deployment has since withdrawn. The check is off by default and changes nothing about the existing replacement path:
+
+```python
+from semantica.context import ContextGraph
+from semantica.provenance import ProvenanceManager
+
+graph = ContextGraph()
+graph.load_from_file(
+    "snapshot.json",
+    check_withdrawals=True,
+    provenance_store=ProvenanceManager(),  # or any ProvenanceStorage
+)
+```
+
+The candidate is parsed from the exact bytes that are read and hashed, built off to the side, and screened before the live graph is touched:
+
+- **Candidate binding** — for every entity id in the snapshot, the store's current entry supplies `(source_document, metadata["source_version"] or metadata["version"])`. Entities without a store entry, or without a source document, are not screened.
+- **Withdrawal** — an invalidated provenance entry with `entity_type="source_version"`. Its `source_document` names the withdrawn source and its version metadata names the withdrawn version. A withdrawal without version metadata applies to every version of that source; otherwise it applies only to that exact version.
+- **Refusal** — `RestoreRefusedError` with `reason="withdrawn_source_version"`, `"input_changed"` (the file changed after it was read) or `"provenance_changed"` (the store moved while the candidate was prepared). The live graph, its derived indexes and its retraction records are untouched.
+- **Uncertain publication** — if an effect happens during the swap and then fails, `RestoreUncertainError` is raised; no rollback is claimed, so re-read the graph before serving it.
+
+`GraphSession.from_file()` forwards the same two arguments. Only JSON snapshots are screened, and requesting the check for Markdown raises `ValidationError`. The publication boundary is single-process and lock-scoped — there is no cross-process compare-and-swap or global atomicity claim — and the provenance store is only ever read.
 
 ### Distance Intelligence (v0.5.0)
 
