@@ -83,6 +83,7 @@ import numpy as np
 
 from ..embeddings import EmbeddingGenerator
 from ..graph_store import GraphStore
+from ..graph_store.query_sanitize import sanitize_identifier
 from ..utils.logging import get_logger
 from .context_graph import ContextGraph
 from .decision_models import Decision, PolicyException
@@ -810,8 +811,12 @@ class DecisionQuery:
                 self.logger.info(f"Traced {len(paths)} paths from decision {decision_id}")
                 return paths
 
-            # Build relationship filter
-            rel_filter = "|".join(relationship_types)
+            # Build relationship filter. Relationship types can't be bound as
+            # query parameters, so validate each before interpolating it.
+            rel_filter = "|".join(
+                sanitize_identifier(rel_type, "relationship type")
+                for rel_type in relationship_types
+            )
             
             query = f"""
             MATCH (d:Decision {{decision_id: $decision_id}})
