@@ -78,9 +78,35 @@ def snapshot_edges():
     return [{"source": "a", "target": "b", "type": "related_to"}]
 
 
+def declared_nodes(source, version):
+    return [
+        {
+            "id": "a",
+            "type": "Document",
+            "content": "A",
+            "metadata": {"source_document": source, "source_version": version},
+        },
+        {
+            "id": "b",
+            "type": "Document",
+            "content": "B",
+            "metadata": {"source_document": source, "source_version": version},
+        },
+    ]
+
+
 def bind_entities(storage, source, version):
     for entity_id in ("a", "b"):
         storage.store(provenance_entry(entity_id, source, version))
+
+
+def revised_store():
+    """Entity ``a`` was revised from a withdrawn ``docA@1`` to ``docB@2``."""
+    storage = InMemoryStorage()
+    bind_entities(storage, "docB", "2")
+    storage.store(provenance_entry("a:v:2026-01-01T00:00:00", "docA", "1"))
+    withdraw(storage, "docA", "1")
+    return storage
 
 
 def test_check_off_keeps_the_existing_replacement_behaviour(tmp_path):
@@ -173,6 +199,94 @@ def test_source_level_withdrawal_covers_every_version(tmp_path):
     assert {item["version"] for item in details} == {None, "1"}
 
 
+def test_ambiguous_history_refuses_instead_of_trusting_the_newest_entry(tmp_path):
+    path = write_snapshot(tmp_path / "graph.json", snapshot_nodes())
+    storage = revised_store()
+
+    graph = live_graph()
+    with pytest.raises(RestoreRefusedError) as refused:
+        graph.load_from_file(
+            str(path), check_withdrawals=True, provenance_store=storage
+        )
+
+    assert refused.value.reason == "ambiguous_source_version"
+    entities = refused.value.details["entities"]
+    assert entities[0]["entity_id"] == "a"
+    assert {binding["source"] for binding in entities[0]["recorded_bindings"]} == {
+        "docA",
+        "docB",
+    }
+    assert set(graph.nodes) == {"live", "kept"}
+
+
+def test_declared_binding_disambiguates_and_is_admitted(tmp_path):
+    path = write_snapshot(tmp_path / "graph.json", declared_nodes("docB", "2"))
+    storage = revised_store()
+
+    graph = live_graph()
+    graph.load_from_file(str(path), check_withdrawals=True, provenance_store=storage)
+
+    assert set(graph.nodes) == {"a", "b"}
+
+
+def test_declared_binding_is_screened_exactly(tmp_path):
+    path = write_snapshot(tmp_path / "graph.json", declared_nodes("docA", "1"))
+    storage = revised_store()
+
+    with pytest.raises(RestoreRefusedError) as refused:
+        live_graph().load_from_file(
+            str(path), check_withdrawals=True, provenance_store=storage
+        )
+
+    assert refused.value.reason == "withdrawn_source_version"
+
+
+def test_revision_changes_when_an_entry_is_retyped():
+    storage = InMemoryStorage()
+    storage.store(
+        provenance_entry("x", "docA", "1", entity_type="entity", invalidated=True)
+    )
+    policy = WithdrawalPolicy(storage)
+    before = policy.revision()
+
+    storage.store(
+        provenance_entry(
+            "x", "docA", "1", entity_type="source_version", invalidated=True
+        )
+    )
+    assert policy.revision() != before
+
+
+def test_publication_installs_the_screened_state_not_live_hooks(tmp_path):
+    path = write_snapshot(tmp_path / "graph.json", snapshot_nodes())
+    storage = InMemoryStorage()
+    bind_entities(storage, "docA", "1")
+
+    calls = []
+    state = {"armed": False}
+    graph = None
+
+    def callback(operation, entity_id, payload):
+        calls.append((operation, entity_id))
+        if (
+            state["armed"]
+            and operation == "ADD_NODE"
+            and not graph.has_node("smuggled")
+        ):
+            graph.add_node("smuggled", "Document")
+
+    graph = ContextGraph(advanced_analytics=False, mutation_callback=callback)
+    graph.add_node("live", "Document")
+    graph.add_node("kept", "Document")
+    calls.clear()
+    state["armed"] = True
+
+    graph.load_from_file(str(path), check_withdrawals=True, provenance_store=storage)
+
+    assert set(graph.nodes) == {"a", "b"}
+    assert calls == []
+
+
 def test_provenance_change_before_publication_refuses(tmp_path, monkeypatch):
     path = write_snapshot(tmp_path / "graph.json", snapshot_nodes())
     storage = InMemoryStorage()
@@ -257,14 +371,14 @@ def test_publication_failure_is_reported_as_uncertain(tmp_path, monkeypatch):
     storage = InMemoryStorage()
 
     graph = live_graph()
-    original = ContextGraph._replace_from_snapshot_data
+    original = ContextGraph._install_snapshot_state
 
-    def flaky(self, data):
+    def flaky(self, candidate, *, adopt_graph_id):
         if self is graph:
             raise RuntimeError("publication exploded")
-        return original(self, data)
+        return original(self, candidate, adopt_graph_id=adopt_graph_id)
 
-    monkeypatch.setattr(ContextGraph, "_replace_from_snapshot_data", flaky)
+    monkeypatch.setattr(ContextGraph, "_install_snapshot_state", flaky)
 
     with pytest.raises(RestoreUncertainError) as uncertain:
         graph.load_from_file(
