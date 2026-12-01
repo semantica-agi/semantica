@@ -50,6 +50,33 @@ XML_PAYLOAD = b"""\
 
 ARTIFACT_URL = "https://api.ohi.dev/files/packages/w3c/prov-o/2013/prov-o.ttl"
 
+RELATIVE_TTL_PAYLOAD = b"""\
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<#Dog> a owl:Class ;
+    rdfs:label "Dog" .
+
+<Dog> rdfs:subClassOf <#Animal> .
+"""
+
+RELATIVE_XML_PAYLOAD = b"""\
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:owl="http://www.w3.org/2002/07/owl#">
+  <owl:Class rdf:about="#Dog"/>
+  <owl:Class rdf:about="Cat"/>
+</rdf:RDF>
+"""
+
+UNLABELED_TTL_PAYLOAD = b"""\
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix ex: <http://example.org/> .
+
+<http://example.org/dog> a owl:Ontology .
+ex:Dog a owl:Class .
+"""
+
 
 def artifact(
     payload=TTL_PAYLOAD,
@@ -188,8 +215,10 @@ def test_ingest_verifies_and_parses_the_artifact():
     assert client.inspected == ["w3c/prov-o@2013"]
     assert client.fetched == [ARTIFACT_URL]
     assert ontology.source_path == ARTIFACT_URL
+    assert ontology.metadata["source_path"] == ARTIFACT_URL
     assert ontology.data["metadata"]["source_path"] == ARTIFACT_URL
     assert ontology.format == "turtle"
+    assert ontology.data["name"] == "Dog Ontology"
     assert [cls["name"] for cls in ontology.data["classes"]] == ["Dog"]
     assert ontology.data["properties"][0]["name"] == "hasOwner"
 
@@ -346,3 +375,101 @@ def test_catalog_search_error_is_a_processing_error():
 
     with pytest.raises(ProcessingError, match="HTTP_ERROR"):
         OhiIngestor(client=client).search("provenance")
+
+
+def test_relative_ttl_identifiers_resolve_against_the_artifact_url():
+    client = FakeCatalogClient(
+        pub=publication([artifact(RELATIVE_TTL_PAYLOAD)]),
+        payload=RELATIVE_TTL_PAYLOAD,
+    )
+
+    ontology = OhiIngestor(client=client).ingest_ontology("w3c/prov-o@2013")
+
+    assert [cls["uri"] for cls in ontology.data["classes"]] == [f"{ARTIFACT_URL}#Dog"]
+
+
+def test_relative_rdfxml_identifiers_resolve_against_the_artifact_url():
+    url = "https://api.ohi.dev/files/packages/w3c/prov-o/2013/prov-o.owl"
+    rdfxml = artifact(RELATIVE_XML_PAYLOAD, url=url, format="owl-rdfxml")
+    client = FakeCatalogClient(pub=publication([rdfxml]), payload=RELATIVE_XML_PAYLOAD)
+
+    ontology = OhiIngestor(client=client).ingest_ontology(
+        "w3c/prov-o@2013", format="owl-rdfxml"
+    )
+
+    assert sorted(cls["uri"] for cls in ontology.data["classes"]) == sorted(
+        [f"{url}#Dog", "https://api.ohi.dev/files/packages/w3c/prov-o/2013/Cat"]
+    )
+
+
+def test_unlabeled_ontology_falls_back_to_the_catalog_title():
+    client = FakeCatalogClient(
+        pub=publication([artifact(UNLABELED_TTL_PAYLOAD)]),
+        payload=UNLABELED_TTL_PAYLOAD,
+    )
+
+    ontology = OhiIngestor(client=client).ingest_ontology("w3c/prov-o@2013")
+
+    assert ontology.data["name"] == "PROV Ontology"
+
+
+def test_search_works_with_an_injected_client_without_the_sdk(monkeypatch):
+    monkeypatch.setattr(ohi_ingestor_module, "SearchRequest", None)
+    client = FakeCatalogClient(hits=[search_hit()])
+
+    hits = OhiIngestor(client=client).search("prov", limit=3, page=2, all_releases=True)
+
+    request = client.search_requests[0]
+    assert (request.q, request.per_page, request.page, request.all_releases) == (
+        "prov",
+        3,
+        2,
+        True,
+    )
+    assert hits[0]["reference"] == "w3c/prov-o@2013"
+
+
+def test_declared_size_above_the_limit_is_rejected_before_download():
+    client = FakeCatalogClient()
+    ingestor = OhiIngestor(client=client, config={"max_artifact_bytes": 10})
+
+    with pytest.raises(ValidationError, match="max_artifact_bytes limit"):
+        ingestor.ingest_ontology("w3c/prov-o@2013")
+
+    assert client.fetched == []
+
+
+def test_payload_above_the_limit_is_rejected_after_download():
+    # The catalog declares a small size, so the pre-download check passes, but
+    # the response is larger than the configured cap.
+    client = FakeCatalogClient(pub=publication([artifact(size_bytes=5)]))
+    ingestor = OhiIngestor(client=client, config={"max_artifact_bytes": 10})
+
+    with pytest.raises(ValidationError, match="max_artifact_bytes limit"):
+        ingestor.ingest_ontology("w3c/prov-o@2013")
+
+
+def test_streamed_payloads_are_read_within_the_limit():
+    client = FakeCatalogClient(payload=iter([TTL_PAYLOAD[:64], TTL_PAYLOAD[64:]]))
+
+    ontology = OhiIngestor(client=client).ingest_ontology("w3c/prov-o@2013")
+
+    assert ontology.format == "turtle"
+    assert ontology.source_path == ARTIFACT_URL
+
+
+def test_streamed_payload_above_the_limit_is_rejected():
+    client = FakeCatalogClient(
+        pub=publication([artifact(size_bytes=5)]),
+        payload=iter([b"123456", b"78901"]),
+    )
+    ingestor = OhiIngestor(client=client, config={"max_artifact_bytes": 10})
+
+    with pytest.raises(ValidationError, match="max_artifact_bytes limit"):
+        ingestor.ingest_ontology("w3c/prov-o@2013")
+
+
+@pytest.mark.parametrize("value", [0, -1, "many", 1.5])
+def test_max_artifact_bytes_must_be_a_positive_integer(value):
+    with pytest.raises(ValidationError, match="max_artifact_bytes"):
+        OhiIngestor(client=FakeCatalogClient(), config={"max_artifact_bytes": value})

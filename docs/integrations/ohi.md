@@ -55,9 +55,24 @@ A release never changes once it is published. Before parsing, the ingestor:
 - downloads only over HTTPS from `api.ohi.dev`;
 - checks the byte length and SHA-256 against the catalog entry.
 
-A mismatch raises `ValidationError` and nothing is parsed. Because the file
-is immutable and hash-checked, the same reference identifies the same ontology
-bytes on every run.
+A mismatch raises `ValidationError` and nothing is parsed. The artifact is
+parsed with the verified URL as its base, so relative RDF identifiers resolve
+against the catalog rather than the ingestor's temporary file.
+
+A versioned reference such as `w3c/prov-o@2013` pins immutable bytes: the
+release never changes and the hash check confirms the artifact. The
+unversioned form `w3c/prov-o` resolves the latest release, so a later
+publication can change which bytes it returns; use a version when a run must
+be reproducible.
+
+Downloads are capped at 512 MiB (`max_artifact_bytes`) so an oversized
+response cannot exhaust memory: the catalog's declared size is rejected before
+downloading, and streamed responses are read with the same hard cap. Pass a
+larger value for a known-huge release:
+
+```python
+ingestor = OhiIngestor(config={"max_artifact_bytes": 2 * 1024 * 1024 * 1024})
+```
 
 ## Choosing a format
 
@@ -77,8 +92,11 @@ automatically.
 
 ## Metadata
 
-The parsed `OntologyData` has the artifact URL as `source_path`.
-`metadata["ohi"]` records the catalog release:
+The parsed `OntologyData` has the artifact URL as `source_path`
+(`ontology.source_path`, `ontology.metadata["source_path"]`, and
+`ontology.data["metadata"]["source_path"]` all agree). If the RDF declares no
+ontology label, `ontology.data["name"]` falls back to the catalog title rather
+than the temporary filename. `metadata["ohi"]` records the catalog release:
 
 ```python
 {
@@ -104,5 +122,21 @@ The parsed `OntologyData` has the artifact URL as `source_path`.
 }
 ```
 
-The parsed ontology can be passed to the same downstream APIs as any other
-`OntologyData`, for example `OntologyGenerator` or `TripletStore`.
+## Using the result downstream
+
+`OntologyData` is a wrapper, not a mapping, and it has no `to_dict()`. APIs
+that take an ontology dictionary need `ontology.data`:
+
+```python
+from semantica.ontology import SHACLGenerator
+from semantica.triplet_store import TripletStore
+
+store = TripletStore()
+store.store(knowledge_graph=knowledge_graph, ontology=ontology.data)
+
+shacl = SHACLGenerator().generate(ontology.data)
+```
+
+`OntologyGenerator.generate_ontology()` is different: it builds a new ontology
+from its own `entities`/`relationships` input, so it does not consume this
+object directly.

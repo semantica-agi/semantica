@@ -13,6 +13,8 @@ Key features:
     - Catalog search returning ``namespace/name@version`` references
     - Size and SHA-256 verification before parsing
     - Downloads restricted to HTTPS URLs on ``api.ohi.dev``
+    - A configurable artifact size limit and bounded reads for streamed payloads
+    - Relative RDF identifiers resolved against the verified artifact URL
 
 Optional dependency:
     Install ``ohi-sdk`` before using this module::
@@ -36,6 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -80,9 +83,28 @@ _FORMAT_TO_RDFLIB = {
 _DEFAULT_FORMAT_ORDER = ("owl-turtle", "rdfs-turtle", "owl-rdfxml")
 _FORMAT_SUFFIX = {"turtle": ".ttl", "xml": ".owl"}
 
+# 512 MiB: large enough for the biggest catalog ontologies, small enough to
+# keep a runaway response from exhausting process memory. Raise it through
+# ``max_artifact_bytes`` for a known-huge release.
+_DEFAULT_MAX_ARTIFACT_BYTES = 512 * 1024 * 1024
+
 _CATALOG_ERRORS: tuple[type[BaseException], ...] = (
     (CatalogException,) if OHI_AVAILABLE else ()
 )
+
+
+@dataclass(frozen=True)
+class _SearchRequest:
+    """Request shape used when ``ohi-sdk`` is absent but a client is injected.
+
+    The attributes mirror :class:`ohi.SearchRequest` for the fields this module
+    sets, so an injected client does not require the optional dependency.
+    """
+
+    q: str
+    per_page: int
+    page: int
+    all_releases: bool
 
 
 class OhiIngestor:
@@ -95,7 +117,10 @@ class OhiIngestor:
             and callers off the network.
         config: Optional configuration dictionary.
         **kwargs: Additional configuration parameters. ``timeout_ms`` sets
-            the catalog request timeout.
+            the catalog request timeout. ``max_artifact_bytes`` caps the
+            accepted artifact size (default 512 MiB); the catalog's declared
+            size is checked before downloading, and streamed payloads from an
+            injected client are read with the same hard cap.
 
     Raises:
         ImportError: When ``ohi-sdk`` is not installed and no ``client`` is
@@ -112,6 +137,10 @@ class OhiIngestor:
         self.progress = get_progress_tracker()
         self.config: Dict[str, Any] = dict(config or {})
         self.config.update(kwargs)
+        self.max_artifact_bytes = _positive_int(
+            self.config.get("max_artifact_bytes", _DEFAULT_MAX_ARTIFACT_BYTES),
+            "max_artifact_bytes",
+        )
 
         if client is not None:
             self.client = client
@@ -166,7 +195,10 @@ class OhiIngestor:
         if page < 1:
             raise ValidationError("page must be at least 1")
 
-        request = SearchRequest(
+        # An injected client does not need the optional SDK, so ``SearchRequest``
+        # may be ``None``; the fallback carries the same attributes.
+        request_type = SearchRequest if SearchRequest is not None else _SearchRequest
+        request = request_type(
             q=query,
             per_page=limit,
             page=page,
@@ -194,15 +226,17 @@ class OhiIngestor:
                 Turtle is preferred, then RDF/XML.
 
         Returns:
-            The parsed :class:`OntologyData`. ``source_path`` is the immutable
-            artifact URL, and ``metadata["ohi"]`` carries the catalog release
-            details, including the verified artifact hash.
+            The parsed :class:`OntologyData`. ``source_path`` and
+            ``metadata["source_path"]`` are the immutable artifact URL, which
+            is also the RDF parser's base URI, and ``metadata["ohi"]`` carries
+            the catalog release details, including the verified artifact hash.
 
         Raises:
             ValidationError: When the reference or format is invalid, no
                 supported artifact exists, the artifact URL is not on
-                ``api.ohi.dev``, or the downloaded bytes do not match the
-                catalog's size or SHA-256.
+                ``api.ohi.dev``, the artifact exceeds ``max_artifact_bytes``,
+                or the downloaded bytes do not match the catalog's size or
+                SHA-256.
             ProcessingError: When the catalog cannot be reached, the
                 download fails, or the RDF cannot be parsed.
         """
@@ -239,15 +273,12 @@ class OhiIngestor:
             artifact = self._select_artifact(publication, expected_format)
             artifact_url = artifact.url
             self._validate_artifact_url(artifact_url)
+            self._check_declared_size(artifact, artifact_url)
 
             self.progress.update_tracking(
                 tracking_id, message="Downloading ontology artifact..."
             )
-            try:
-                payload = self.client.get(artifact_url)
-            except _CATALOG_ERRORS as exc:
-                self._raise_catalog_error(exc, "download", artifact_url)
-            payload = bytes(payload)
+            payload = self._read_payload(artifact_url)
 
             self._verify_artifact(payload, artifact, artifact_url)
 
@@ -256,10 +287,21 @@ class OhiIngestor:
             with TemporaryDirectory(prefix="semantica-ohi-") as tmpdir:
                 path = Path(tmpdir) / f"ontology{_FORMAT_SUFFIX[rdf_format]}"
                 path.write_bytes(payload)
-                ontology = OntologyIngestor().ingest_ontology(path, format=rdf_format)
+                # Parse with the verified artifact URL as the base so relative
+                # RDF identifiers do not resolve against the temporary file.
+                ontology = OntologyIngestor().ingest_ontology(
+                    path, format=rdf_format, publicID=artifact_url
+                )
+                if ontology.data.get("name") == path.name:
+                    # The RDF declared no label, so OntologyIngestor kept the
+                    # generated temporary filename as the ontology name.
+                    ontology.data["name"] = self._fallback_name(reference, publication)
 
             ontology.source_path = artifact_url
             ontology.data.setdefault("metadata", {})["source_path"] = artifact_url
+            # ``OntologyData.metadata`` is a shallow copy of the dictionary
+            # above, so it needs the artifact URL assigned separately.
+            ontology.metadata["source_path"] = artifact_url
             ontology.metadata["ohi"] = self._publication_metadata(
                 reference, publication, artifact
             )
@@ -320,6 +362,66 @@ class OhiIngestor:
             raise ValidationError(
                 "OHI artifact URL must be an HTTPS URL on " f"{_OHI_HOST}: {url!r}"
             )
+
+    def _check_declared_size(self, artifact: Any, url: str) -> None:
+        declared = int(artifact.size_bytes)
+        if declared > self.max_artifact_bytes:
+            raise ValidationError(
+                f"OHI artifact {url!r} declares {declared} bytes, above the "
+                f"configured max_artifact_bytes limit of "
+                f"{self.max_artifact_bytes} bytes"
+            )
+
+    def _read_payload(self, url: str) -> bytes:
+        try:
+            payload = self.client.get(url)
+        except _CATALOG_ERRORS as exc:
+            self._raise_catalog_error(exc, "download", url)
+        return self._bounded_payload(payload, url)
+
+    def _bounded_payload(self, payload: Any, url: str) -> bytes:
+        limit = self.max_artifact_bytes
+        if isinstance(payload, (bytes, bytearray, memoryview)):
+            # The SDK returns the whole artifact as ``bytes``; for that client
+            # the declared-size check before downloading is the effective
+            # guard, and this check catches a lying catalog entry.
+            if len(payload) > limit:
+                raise self._size_limit_error(url)
+            return bytes(payload)
+
+        chunks: List[bytes] = []
+        total = 0
+        try:
+            for chunk in payload:
+                if not isinstance(chunk, (bytes, bytearray, memoryview)):
+                    raise ValidationError(
+                        f"OHI catalog client returned a non-bytes chunk for {url!r}"
+                    )
+                total += len(chunk)
+                if total > limit:
+                    raise self._size_limit_error(url)
+                chunks.append(bytes(chunk))
+        finally:
+            close = getattr(payload, "close", None)
+            if callable(close):
+                close()
+        return b"".join(chunks)
+
+    def _size_limit_error(self, url: str) -> ValidationError:
+        return ValidationError(
+            f"OHI artifact {url!r} exceeds the configured max_artifact_bytes "
+            f"limit of {self.max_artifact_bytes} bytes"
+        )
+
+    @staticmethod
+    def _fallback_name(reference: str, publication: Any) -> str:
+        for value in (
+            getattr(publication, "title", None),
+            getattr(publication, "name", None),
+        ):
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return reference
 
     @staticmethod
     def _verify_artifact(payload: bytes, artifact: Any, url: str) -> None:
@@ -405,6 +507,21 @@ class OhiIngestor:
         if code == "INVALID_INPUT" or status in (404, 410):
             raise ValidationError(message) from exc
         raise ProcessingError(message) from exc
+
+
+def _positive_int(value: Any, name: str) -> int:
+    if isinstance(value, bool):
+        raise ValidationError(f"{name} must be an integer")
+    if isinstance(value, str):
+        try:
+            value = int(value)
+        except ValueError as exc:
+            raise ValidationError(f"{name} must be an integer") from exc
+    if not isinstance(value, int):
+        raise ValidationError(f"{name} must be an integer")
+    if value < 1:
+        raise ValidationError(f"{name} must be positive")
+    return value
 
 
 def _json_datetime(value: Any) -> Optional[str]:

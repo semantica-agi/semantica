@@ -634,8 +634,8 @@ ingestor = OhiIngestor()
 for hit in ingestor.search("provenance", limit=5):
     print(hit["reference"], hit["title"])
 
-data = ingestor.ingest_ontology("w3c/prov-o@2013")
-print(data.metadata["ohi"]["artifact"]["sha256"])
+ontology = ingestor.ingest_ontology("w3c/prov-o@2013")
+print(ontology.metadata["ohi"]["artifact"]["sha256"])
 ```
 
 `w3c/prov-o` selects the latest release; `w3c/prov-o@2013` pins an exact
