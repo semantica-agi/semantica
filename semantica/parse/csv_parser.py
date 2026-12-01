@@ -126,14 +126,6 @@ class CSVParser:
                 # Get headers
                 if has_header:
                     headers = reader.fieldnames or []
-                else:
-                    # Read first row as headers
-                    try:
-                        first_row = next(reader)
-                        headers = [f"Column_{i+1}" for i in range(len(first_row))]
-                        rows.append(dict(zip(headers, first_row)))
-                    except StopIteration:
-                        pass
 
                 # Skip rows if requested
                 for _ in range(skip_rows):
@@ -144,12 +136,15 @@ class CSVParser:
 
                 # Read rows
                 for idx, row in enumerate(reader):
-                    if max_rows and idx >= max_rows:
+                    if max_rows is not None and idx >= max_rows:
                         break
 
                     if has_header:
                         rows.append(row)
                     else:
+                        if not headers:
+                            # Name the columns after the first row returned
+                            headers = [f"Column_{i+1}" for i in range(len(row))]
                         rows.append(
                             dict(zip(headers, row if isinstance(row, list) else [row]))
                         )
