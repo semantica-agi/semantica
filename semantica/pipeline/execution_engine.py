@@ -11,7 +11,7 @@ Key Features:
     - Resource allocation and monitoring
     - Performance optimization
     - Progress tracking and reporting
-    - Status management (pending, running, paused, completed, failed)
+    - Status management (pending, running, paused, completed, failed, stopped)
     - Execution result tracking
     - Thread-safe execution
 
@@ -21,12 +21,64 @@ Main Classes:
     - PipelineStatus: Enum for pipeline status
     - ProgressTracker: Progress tracking utility
 
+Main Methods:
+    - ExecutionEngine.execute_pipeline(): Run a Pipeline and return an ExecutionResult
+    - ExecutionEngine.get_pipeline_status(): Return the status for a pipeline name
+    - ExecutionEngine.get_progress(): Return step completion counts for a pipeline name
+    - ExecutionEngine.pause_pipeline(): Pause a running pipeline by name
+    - ExecutionEngine.resume_pipeline(): Resume a paused pipeline by name
+    - ExecutionEngine.stop_pipeline(): Stop a pipeline before its next step by name
+
 Example Usage:
-    >>> from semantica.pipeline import ExecutionEngine, Pipeline
+    >>> from semantica.pipeline import (
+    ...     ExecutionEngine,
+    ...     Pipeline,
+    ...     PipelineStatus,
+    ...     PipelineStep,
+    ... )
+
+    >>> def scale(value, factor=2):
+    ...     return value * factor
+    >>> def increment(value):
+    ...     return value + 1
+
+    >>> pipeline = Pipeline(
+    ...     name="arithmetic",
+    ...     steps=[
+    ...         PipelineStep(
+    ...             name="scale", step_type="math", handler=scale, config={"factor": 3}
+    ...         ),
+    ...         PipelineStep(
+    ...             name="increment",
+    ...             step_type="math",
+    ...             handler=increment,
+    ...             dependencies=["scale"],
+    ...         ),
+    ...     ],
+    ... )
     >>> engine = ExecutionEngine()
-    >>> result = engine.execute(pipeline)
-    >>> status = engine.get_status(pipeline)
-    >>> progress = engine.get_progress(pipeline)
+    >>> result = engine.execute_pipeline(pipeline, data=4)
+    >>> (result.success, result.output, result.metrics["steps_executed"])
+    (True, 13, 2)
+    >>> engine.get_pipeline_status("arithmetic") is PipelineStatus.COMPLETED
+    True
+    >>> engine.get_progress("arithmetic")["progress_percentage"]
+    100.0
+
+    >>> # A failing step is reported, not raised. Retries are disabled here so the
+    >>> # engine returns immediately instead of sleeping through the retry delays.
+    >>> def fail(value):
+    ...     raise ValueError("bad input")
+    >>> failing = Pipeline(
+    ...     name="failing",
+    ...     steps=[PipelineStep(name="fail", step_type="fail", handler=fail)],
+    ... )
+    >>> no_retry_engine = ExecutionEngine(default_max_retries=0)
+    >>> failure = no_retry_engine.execute_pipeline(failing, data=1)
+    >>> (failure.success, failure.output, failure.errors)
+    (False, None, ['bad input'])
+    >>> no_retry_engine.get_pipeline_status("failing") is PipelineStatus.FAILED
+    True
 
 Author: Semantica Contributors
 License: MIT
