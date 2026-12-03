@@ -81,10 +81,48 @@ export function ReasoningWorkspace() {
     setError("");
   }
 
+  // B5: 规则仓库桥——载入/存入,格式与手贴完全一致
+  const [repoMsg, setRepoMsg] = useState("");
+
+  async function loadFromRepo() {
+    setRepoMsg("");
+    try {
+      const r = await fetch("/api/rules?enabled=true");
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || `状态码 ${r.status}`);
+      const defs: string[] = (d.rules || []).map((x: { definition: string }) => x.definition);
+      if (defs.length === 0) { setRepoMsg("仓库中没有启用规则。"); return; }
+      if (rules.trim() && !window.confirm("载入将覆盖当前规则文本,继续?")) return;
+      setRules(defs.join("\n"));
+      setRepoMsg(`已载入 ${defs.length} 条仓库规则。`);
+    } catch (e) {
+      setRepoMsg(`载入失败: ${e instanceof Error ? e.message : "未知错误"}`);
+    }
+  }
+
+  async function saveToRepo() {
+    setRepoMsg("");
+    const lines = rules.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0) { setRepoMsg("规则文本为空。"); return; }
+    let ok = 0; const fails: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      try {
+        const r = await fetch("/api/rules", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: `推理演练场 Rule ${i + 1}`, definition: lines[i] }),
+        });
+        if (!r.ok) { const d = await r.json(); fails.push(`第 ${i + 1} 行: ${d.detail || r.status}`); }
+        else ok++;
+      } catch { fails.push(`第 ${i + 1} 行: 网络错误`); }
+    }
+    setRepoMsg(fails.length ? `存入 ${ok} 条,失败 ${fails.length} 条(${fails[0]}${fails.length > 1 ? " …" : ""})` : `已存入 ${ok} 条规则。`);
+  }
+
   return (
     <div className="ws-page" style={{ flexDirection: "row" }}>
       {/* ── Left: Input panel ── */}
-      <div style={{ width: 480, flexShrink: 0, display: "flex", flexDirection: "column", borderRight: "1px solid var(--ws-border)", overflow: "hidden" }}>
+      <div style={{ width: "clamp(320px, 33vw, 480px)", flexShrink: 0, display: "flex", flexDirection: "column", borderRight: "1px solid var(--ws-border)", overflow: "hidden" }}>
         {/* Header */}
         <div style={{ padding: "18px 20px 14px", borderBottom: "1px solid var(--ws-border)", flexShrink: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 2 }}>
@@ -108,6 +146,16 @@ export function ReasoningWorkspace() {
               </button>
             ))}
           </div>
+          <div className="ws-eyebrow" style={{ margin: "10px 0 8px" }}>规则仓库</div>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button className="ws-btn ws-btn--ghost" style={{ padding: "5px 10px", fontSize: 11 }} title="把启用规则填入上方规则文本框" onClick={loadFromRepo}>
+              载入仓库规则
+            </button>
+            <button className="ws-btn ws-btn--ghost" style={{ padding: "5px 10px", fontSize: 11 }} title="把规则文本框按行逐条存入规则仓库(持久化)" onClick={saveToRepo}>
+              存入仓库
+            </button>
+          </div>
+          {repoMsg && <div className="ws-body" style={{ marginTop: 6, fontSize: 11 }}>{repoMsg}</div>}
         </div>
 
         {/* Input area */}

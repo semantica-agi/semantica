@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  SMALL_GRAPH_MAX_COMPONENT,
   SMALL_GRAPH_MAX_NODES,
   buildSmallGraphSeedPositions,
   resolveGraphLayoutDecision,
@@ -10,13 +11,15 @@ import {
 } from "../src/workspaces/GraphWorkspace/smallGraphLayout.ts";
 
 test("small graph layout is selected only when coordinates are not already usable", () => {
-  assert.equal(shouldUseSmallGraphLayout(12, 0), true);
-  assert.equal(shouldUseSmallGraphLayout(SMALL_GRAPH_MAX_NODES + 1, 0), false);
-  assert.equal(shouldUseSmallGraphLayout(12, 0.95), false);
+  assert.equal(shouldUseSmallGraphLayout(12, 0, 12), true);
+  assert.equal(shouldUseSmallGraphLayout(SMALL_GRAPH_MAX_NODES + 1, 0, 12), false);
+  assert.equal(shouldUseSmallGraphLayout(12, 0.95, 12), false);
+  // B1: 单个大连通分量绕圆排布不可读 —— 组件上限超阈值时改走 FA2
+  assert.equal(shouldUseSmallGraphLayout(12, 0, SMALL_GRAPH_MAX_COMPONENT + 1), false);
 });
 
 test("small graph layout ignores isolated partial coordinates", () => {
-  const decision = resolveGraphLayoutDecision(12, 1 / 12);
+  const decision = resolveGraphLayoutDecision(12, 1 / 12, 12);
   assert.deepEqual(
     resolveNodeLayoutPosition(decision, { x: 50_000, y: -50_000 }, { x: 24, y: -18 }),
     { x: 24, y: -18 },
@@ -28,20 +31,26 @@ test("small graph layout ignores isolated partial coordinates", () => {
 });
 
 test("small graph load is immediately ready and skips runtime stabilization", () => {
-  assert.deepEqual(resolveGraphLayoutDecision(12, 0), {
+  assert.deepEqual(resolveGraphLayoutDecision(12, 0, 12), {
     useProvidedCoordinates: false,
     useSmallGraphLayout: true,
     layoutReady: true,
   });
-  assert.deepEqual(resolveGraphLayoutDecision(SMALL_GRAPH_MAX_NODES + 1, 0), {
+  assert.deepEqual(resolveGraphLayoutDecision(SMALL_GRAPH_MAX_NODES + 1, 0, 12), {
     useProvidedCoordinates: false,
     useSmallGraphLayout: false,
     layoutReady: false,
   });
-  assert.deepEqual(resolveGraphLayoutDecision(12, 1), {
+  assert.deepEqual(resolveGraphLayoutDecision(12, 1, 12), {
     useProvidedCoordinates: true,
     useSmallGraphLayout: false,
     layoutReady: true,
+  });
+  // 大连通分量不满足小图布局:需要运行时稳定化(FA2)
+  assert.deepEqual(resolveGraphLayoutDecision(12, 0, SMALL_GRAPH_MAX_COMPONENT + 1), {
+    useProvidedCoordinates: false,
+    useSmallGraphLayout: false,
+    layoutReady: false,
   });
 });
 

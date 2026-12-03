@@ -5,8 +5,9 @@ import { Play, Copy, Download, Table2, AlertCircle, FileCode2 } from "lucide-rea
 const TEMPLATES: { label: string; query: string }[] = [
   { label: "全部三元组", query: "SELECT ?s ?p ?o\nWHERE {\n  ?s ?p ?o\n}\nLIMIT 20" },
   { label: "节点类型", query: "SELECT ?type (COUNT(?s) AS ?count)\nWHERE {\n  ?s a ?type\n}\nGROUP BY ?type\nORDER BY DESC(?count)" },
-  { label: "出边", query: "SELECT ?predicate ?object\nWHERE {\n  <urn:node:example> ?predicate ?object\n}\nLIMIT 50" },
-  { label: "节点间路径", query: "SELECT ?mid ?p1 ?p2\nWHERE {\n  <urn:node:a> ?p1 ?mid .\n  ?mid ?p2 <urn:node:b>\n}\nLIMIT 20" },
+  { label: "L001 出边", query: "SELECT ?predicate ?object\nWHERE {\n  <http://semantica.local/entity/L001> ?predicate ?object\n}\nLIMIT 50" },
+  { label: "L001→L002 路径", query: "SELECT ?mid ?p1 ?p2\nWHERE {\n  <http://semantica.local/entity/L001> ?p1 ?mid .\n  ?mid ?p2 <http://semantica.local/entity/L002>\n}\nLIMIT 20" },
+  { label: "Q-Time 约束的批次", query: "SELECT ?lot ?rule\nWHERE {\n  ?lot ?p ?rule .\n  ?rule <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://semantica.local/entity/QTimeRule>\n}\nLIMIT 20" },
 ];
 
 export function SparqlWorkspace() {
@@ -260,6 +261,7 @@ export function SparqlWorkspace() {
                   <div className="ws-empty-icon"><Table2 size={28} /></div>
                   <div className="ws-empty-title">执行查询</div>
                   <div className="ws-empty-body">在上方编写 SPARQL 或选择一个模板，然后点击“执行查询”在此处查看结果。</div>
+                  <div style={{ marginTop: 10, fontSize: 11.5, color: "#5a6b8c" }}>口径说明：画布仅显示活跃数据；此处可查全量历史，含已回收记录（带 valid_until 标记，可用于追溯与恢复）。</div>
                 </div>
               )}
             </div>

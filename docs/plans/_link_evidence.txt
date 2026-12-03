@@ -1,0 +1,15 @@
+## 修复1:决策因果边(决策↔实体串联)
+[PASS] POST /api/instances/edge -> 200 决策→批次 边 
+[PASS] POST /api/instances/edge -> 200 决策→决策 先例边 
+[PASS] GET /api/decisions/DEC-L001-001/chain -> 200 因果链复查 
+  因果链步数: 18 → ['L001', 'DEC-L002-001', 'L001-OP01-20261111', 'QT-OP01-P23', 'QT-OP02-P23', 'OP03', 'L001-OP02-20261111', 'OP02', 'OP01', 'HE-L001-20261111T1030', 'L001-OP03-1', 'QT-OP03-P23', 'E001', 'L002-OP02-1', 'L006-OP02-1', 'E003', 'E002', 'L007-OP02-1']
+## 修复2:分析-规则补 2 条业务规则
+[PASS] POST /api/rules -> 200 规则 HOLD追溯 
+[PASS] POST /api/rules -> 200 规则 质量待审 
+[PASS] POST /api/rules/evaluate -> 200 全量评估 
+  规则[QTime阈值链告警] 结论数: 5
+  规则[HOLD 批次追溯] 结论数: 5
+  规则[质量结果待审] 结论数: 7
+[PASS] GET /api/rules -> 200 规则仓库复查 
+
+== 修复1-2: PASS=7 FAIL=0 ==

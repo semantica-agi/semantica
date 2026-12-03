@@ -167,6 +167,10 @@ const SIGMA_SETTINGS = {
   // labelDensity / labelGridCellSize / labelRenderedSizeThreshold settings
   // below already throttle label density for both nodes and edges.
   renderEdgeLabels: true,
+  // K7: 边标签此前继承边色 rgba(...,0.10)→文字几乎隐形;给独立可读色
+  edgeLabelColor: { color: "#1f2937" }, // K7: 边标签同步黑化(用户要求深色边)
+  edgeLabelSize: 11,
+  edgeLabelWeight: "600",
   labelDensity: 0.7,
   labelGridCellSize: 140,
   zIndex: true,

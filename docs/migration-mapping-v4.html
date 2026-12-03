@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>三层融合映射总图 v5.0 · 现状定稿(2026-12-02)</title>
+<style>
+  :root{
+    --ink:#1c2740; --muted:#5a6b8c; --line:#c9d4e8; --bg:#f4f7fc;
+    --meta:#7c5cd6; --meta-bg:#f1ecfc;
+    --type:#0e7c66; --type-bg:#e9f7f2;
+    --inst:#0b6bcb; --inst-bg:#eaf3fd;
+    --gap:#d64545; --comp:#c77d0a; --dev:#0f8bb0; --rev:#7a4fb3; --ok:#2e8b57;
+    --trap:#b3452e; --trap-bg:#fdf0ec; --debt:#6b7280; --debt-bg:#f3f4f6;
+    --drift:#a83279; --drift-bg:#fdf0f7;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:28px 34px 40px}
+  h1{font-size:20px;font-weight:800}
+  h2{font-size:16px;font-weight:800;margin:26px 0 10px}
+  h3{font-size:13.5px;font-weight:800;margin:14px 0 6px}
+  .sub{font-size:12px;color:var(--muted);margin-top:4px}
+  .sub b{color:var(--ink)}
+  .legend{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0 20px;padding:10px 14px;background:#fff;border:1px solid var(--line);border-radius:10px;font-size:11.5px;align-items:center}
+  .chip{display:inline-block;padding:1px 7px;border-radius:20px;font-size:10.5px;font-weight:700;color:#fff}
+  .chip.ok{background:var(--ok)} .chip.part{background:var(--comp)} .chip.gap{background:var(--gap)}
+  .chip.debt{background:var(--debt)} .chip.drift{background:var(--drift)} .chip.rev{background:var(--rev)}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:14px;font-size:12.5px;line-height:1.75}
+  .card h3{margin-top:0}
+  table{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0}
+  th,td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
+  th{background:#eef3fb;font-weight:800}
+  td.c{text-align:center}
+  code{font-family:Consolas,monospace;background:#eef3fb;border-radius:4px;padding:0 4px;font-size:11px}
+  .fl{font-family:Consolas,monospace;font-size:11px;color:var(--muted)}
+  .tag{display:inline-block;padding:0 6px;border-radius:4px;font-size:10.5px;font-weight:700;margin-right:4px}
+  .tag.ok{background:var(--ok);color:#fff}
+  .tag.part{background:var(--comp);color:#fff}
+  .tag.gap{background:var(--gap);color:#fff}
+  .tag.debt{background:var(--debt-bg);color:var(--debt);border:1px solid var(--debt)}
+  .tag.drift{background:var(--drift);color:#fff}
+  .tag.rev{background:var(--rev);color:#fff}
+  .band{background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow:hidden}
+  .band .head{padding:8px 16px;color:#fff;font-weight:800;font-size:14px}
+  .band.meta .head{background:var(--meta)} .band.type .head{background:var(--type)} .band.inst .head{background:var(--inst)}
+  .band .body{padding:12px 16px;font-size:12.5px;line-height:1.75}
+  .kv{color:var(--muted)}
+  .risk{background:var(--trap-bg);border-left:3px solid var(--trap);padding:6px 10px;border-radius:0 6px 6px 0;margin:6px 0}
+  .fine{background:#eaf7ef;border-left:3px solid var(--ok);padding:6px 10px;border-radius:0 6px 6px 0;margin:6px 0}
+</style>
+</head>
+<body>
+<h1>三层融合映射总图 v5.0 · 现状定稿</h1>
+<div class="sub">定稿日期 <b>2026-12-02</b> · 本文档为<b>现状唯一权威映射</b>,取代 v1–v4.x 全部历史版本(历史修正记录、复盘与偏移清单已按指令删除,需要追溯时查 <code>D:\project\semantica-v2-backups\</code> 快照链与 <code>docs/migration-audit-evidence.html</code> 台账)。</div>
+<div class="sub">基线 = 融合收尾 <b>F1–F4 全部落地</b>(2026-12-01,四批独立监察 PASS)后的当前工作树 · 验证 = <code>tsc -b</code> 计划面 0 错误 + 前端测试 <b>192/192</b>(含 e2e 另计) + 全链 UI 实测截图(snap-f1..f4/evidence/)。</div>
+
+<div class="legend">
+  <b>图例</b>
+  <span class="chip ok">✅ 已落地</span>
+  <span class="chip part">🟡 部分/残余</span>
+  <span class="chip gap">🔴 敞口/待决策</span>
+  <span class="chip debt">⬜ 挂账/条件触发</span>
+  <span style="color:var(--muted)">连线语义:实线=已映射落地 · 黄实线=部分落地 · 红虚线=缺口 · 紫点线=补偿/降级</span>
+</div>
+
+<h2>一、系统现状总览</h2>
+<div class="card">
+  <p><b>导航主线</b>:侧栏两组——<b>主线</b>(元层 → 类型层 → 实例层 + 回收站)与<b>工具</b>(分析 / 决策 / 数据增强 / 管理),分组零路由改动(<code>App.tsx</code> 侧栏渲染)。</p>
+  <p><b>三层定位</b>:元层 定义种类(种类卡片墙 + 字段模板 + 发布为本体词条)→ 类型层 建词条(本体词条 8 tab 治理 + 跨层选区入口)→ 实例层 落真实数据(实例工作台日常 CRUD + 画布按类型过滤)。深度分析(GraphWorkspace)= 分析专项工具(见第五章)。</p>
+  <p><b>持久化</b>:sidecar ×3(本体 / 规则 / 领域模板,均有损坏拒覆写护栏)+ 图文件双落盘(前端置脏 8s 自动 + 服务端 mutation 5s 防抖)+ 版本 SQLite 快照(提案发布)。</p>
+  <p><b>质量基线</b>:<code>tsc -b</code> 计划面 0 错误(计划外既有债 7 个见第五章台账)· 前端测试 192/192(命令含 tests/*.test.mjs;ts/tsx 口径 184)· 9 冒烟脚本 + B1 回归(软删跨重启 4/4)。</p>
+</div>
+
+<h3>数据闭环(全链路重放,五链全通)</h3>
+<table>
+  <tr><th>链路</th><th class="c">结论</th><th>要点</th></tr>
+  <tr><td>元层注册种类 → sidecar / 卡片墙</td><td class="c">✅ 通</td><td>POST /api/meta/domains 持久化;kinds 列表含动态种类(meta.py taxonomy 口径)</td></tr>
+  <tr><td>元层发布 → 类型层词条</td><td class="c">✅ 通</td><td>ontology-from-domain:类 + 属性词条落图,搜索可查</td></tr>
+  <tr><td>类型层词条 → 约束模具</td><td class="c">✅ 通</td><td>搜索命中;PATCH 约束生效并回填 domain;pattern 入库前 compile 预校验</td></tr>
+  <tr><td>约束 → 实例层表单</td><td class="c">✅ 通</td><td>/api/instances/form/{type} 返回字段+约束;服务端创建/编辑对称校验(required/one_of/pattern → 422)</td></tr>
+  <tr><td>实例创建 → 图 / 搜索 / 溯源 → 落盘重启还原</td><td class="c">✅ 通</td><td>创建 200 → provenance 记录 → 双落盘 → 重启还原(runtime.py + test_b1_restart 4/4)</td></tr>
+</table>
+
+<h2>二、映射:Demo(三层设计)→ Semantica(原系统)→ Semantica(现状)</h2>
+<div class="card">
+  <p><b>四列语义</b>:左列 = Demo 设计稿(<code>semantica_admin_ux(1).html</code>)的设计意图;中列 = <b>Semantica 原系统</b>(git HEAD <code>c12058e</code>,2026-11-12,经 <code>git show HEAD:&lt;file&gt;</code> 逐行取证);右列 = 当前工作树现状(F1–F4 后),按<b>新增接口 / 修改接口复用 / 页面调整 / 功能字段增强</b>逐条直白列出。空格即语义:中列"—"= 原系统无对应物(缝合新建点),左列"—"= 原系统自有资产(Demo 未覆盖)。</p>
+  <p><b>变化性质图例</b> <span class="tag ok">增强</span> <span class="tag part">语义收紧</span> <span class="tag rev">新建</span> <span class="tag drift">替代丢弃</span> <span class="tag debt">保留</span>。三列事实分别由三路独立监察(Demo 侧 / 原状侧 / 现状侧)核对。</p>
+</div>
+
+<div class="band meta">
+  <div class="head">元 层(HEAD 无元层概念 —— 全部为缝合新建)</div>
+  <div class="body">
+    <table>
+      <tr><th>Demo(三层设计)</th><th>Semantica 原系统(HEAD)</th><th>Semantica 现状(工作树)</th><th class="c">性质</th></tr>
+      <tr><td>字段模板 fields[] 动态表单,词条表单按模板生成(demo 实例表单为自由属性行,不按模板)</td><td class="kv">—(无元层 / 无表单模板概念)</td><td>1. 新增接口 /api/instances/form/{类型}:按类型返回字段模板与约束<br>2. 新增接口 约束 PATCH(保存约束)与 shacl-preview(约束预览)</td><td class="c"><span class="tag rev">新建</span></td></tr>
+      <tr><td>种类清单 + 模板编辑(删字段静默清洗词条)</td><td class="kv">—(无)</td><td>1. 新增接口 /api/meta/kinds(种类清单)与 /api/meta/domains(种类增删改查)<br>2. 内置种类受保护:删除返回 409<br>3. 模板字段整表替换写入</td><td class="c"><span class="tag rev">新建</span></td></tr>
+      <tr><td>调查四种类(rule / action / evidence / playbook)</td><td class="kv">—(无)</td><td>1. 新增内置种类种子(共六类,幂等:重复执行不重复建)<br>2. 新增 sidecar 文件持久化(损坏拒覆写)</td><td class="c"><span class="tag rev">新建</span></td></tr>
+      <tr><td>种类颜色 / 说明元数据展示</td><td class="kv">—(无)</td><td>1. 种类新增 display 元数据(名称 / 说明 / 颜色)<br>2. 新增 PATCH 接口热更新<br>3. 元层页面新增种类卡片墙</td><td class="c"><span class="tag rev">新建</span></td></tr>
+      <tr><td>种类与词条 / 实例动态联动("来自元层")</td><td class="kv">—(无)</td><td>1. 修改接口 /api/meta/kinds:自建种类可见(此前不可见)</td><td class="c"><span class="tag rev">新建</span></td></tr>
+      <tr><td>种类模板编辑 + 导出模型 JSON 供调查 agent 使用(demo 无「发布为本体」概念)</td><td class="kv">—(无)</td><td>1. 页面调整:领域模板编辑迁入元层(与新建种类同源接口)<br>2. 新增「发布为本体词条」:类 + 属性落图为词条</td><td class="c"><span class="tag rev">新建</span></td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="band type">
+  <div class="head">类 型 层</div>
+  <div class="body">
+    <table>
+      <tr><th>Demo(三层设计)</th><th>Semantica 原系统(HEAD)</th><th>Semantica 现状(工作树)</th><th class="c">性质</th></tr>
+      <tr><td>词条 CRUD:创建有校验 / <b>编辑零校验(反面教材)</b></td><td>OntologyEditor 草稿编辑 + 提案端点存在但<b>允许多提案并存</b>(open_proposal_exists 0 命中)</td><td>1. 新增接口 /api/ontology/term-node:词条增删改查<br>2. 新增保留字清单与命名硬校验(类 PascalCase / 关系 camelCase)<br>3. 修改提案规则:一本体同时只允许一个未决提案(冲突返回 409)<br>4. 页面标注:管理员直改模式(直写不进版本档案)</td><td class="c"><span class="tag ok">增强</span></td></tr>
+      <tr><td>删除列悬空引用 + localStorage 回收站(<b>反面:恢复失效</b>)</td><td class="kv">无软删概念(graph.py /nodes 分页返回、前端循环拉满,无软删过滤;context_graph._retractions 仅内部审计记录,不对外)</td><td>1. 新增软删除(墓碑):删除可恢复,跨重启一致<br>2. 新增接口 /recycled 回收站列表 + restore(恢复)+ purge(彻底删)<br>3. 页面调整:查看与恢复统一收进左栏回收站工作台</td><td class="c"><span class="tag drift">替代丢弃</span></td></tr>
+      <tr><td>编辑保存(仅草稿)</td><td>编辑保存仅草稿本地</td><td>1. 页面调整:保存即自动创建提案(不再仅存草稿)<br>2. 新增 8 秒自动落盘(置脏静默写回)</td><td class="c"><span class="tag ok">增强</span></td></tr>
+      <tr><td>业务对象添加:画布内创建并定位(demo 用词为业务对象)</td><td><code>ind_${Date.now()}</code> 画布内本地添加,<b>保存即丢</b>(HEAD OntologyEditor:368)</td><td>1. 页面调整:删除原画布内添加(保存即丢),改跳实例层创建<br>2. 新增无选中引导(M1)</td><td class="c"><span class="tag drift">替代丢弃</span></td></tr>
+      <tr><td>—(Demo 未覆盖;Demo 反面 = 编辑零校验,创建 / 编辑对称校验系 v3 补课要求)</td><td class="kv">无对称校验</td><td>1. 新增接口 SHACL 预览<br>2. 新增服务端校验:创建与编辑对称执行(必填 / 选项 / 正则不符合 → 422)</td><td class="c"><span class="tag rev">新建</span></td></tr>
+      <tr><td>字段值按模板渲染 → 约束细化</td><td class="kv">—(无)</td><td>1. 新增页面 约束模具(左列表右详情,默认载入首条)<br>2. 新增接口 约束 GET / PATCH 与 shacl-preview</td><td class="c"><span class="tag rev">新建</span></td></tr>
+      <tr><td>跨层联动:"来自元层" / 词条即类型</td><td class="kv">菜单各自为政,无跨层联动</td><td>1. 新增 URL 参数 focusKind / focusType(跳转后自动过滤,消费一次)<br>2. 页面调整:元层种类卡片新增「查看类型层词条」跳转<br>3. 页面调整:类型层词条新增「看实例」跳转</td><td class="c"><span class="tag rev">新建</span></td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="band inst">
+  <div class="head">实 例 层</div>
+  <div class="body">
+    <table>
+      <tr><th>Demo(三层设计)</th><th>Semantica 原系统(HEAD)</th><th>Semantica 现状(工作树)</th><th class="c">性质</th></tr>
+      <tr><td>实例 CRUD + 边 domain/range 校验 + 同向查重</td><td>GraphWorkspace <b>只读分析画布</b>(graph.py 全量加载,无独立实例路由——instances.py HEAD 不存在;画布无写操作,实例写入在 enrich / import / ontology 侧)</td><td>1. 新增接口 /api/instances/*:增删改查独立路由(含软删 / 恢复 / 彻底删)<br>2. 新增校验:类型查图、端点预检防孤儿、乐观锁、模板约束(不符合返回 422)</td><td class="c"><span class="tag rev">新建</span></td></tr>
+      <tr><td>一跳邻域 + 90 节点扩图上限</td><td>GraphWorkspace 全量加载(无门控)</td><td>1. 新增接口 /api/graph/subgraph:大图门控加载<br>2. 页面调整:实例画布新增换锚下拉;深度分析侧搜索换锚保留</td><td class="c"><span class="tag ok">增强</span></td></tr>
+      <tr><td>回收站整体打包恢复(hiddenEdges 恢复失效——反面)</td><td class="kv">无回收站语义(硬删不可逆)</td><td>1. 新增软删除墓碑与跨重启一致<br>2. 页面调整:WS 实时同步(删除 / 恢复多端可见)</td><td class="c"><span class="tag rev">新建</span></td></tr>
+      <tr><td>右侧面板编辑 + saveLocal 自动保存</td><td><b>HEAD 无 save 端点</b>,前端无保存按钮 / 无自动保存(画布编辑仅本地态,零落盘通道)</td><td>1. 修改接口 属性 PATCH 带乐观锁<br>2. 新增自动落盘:前端 8 秒 + 服务端 5 秒防抖</td><td class="c"><span class="tag rev">新建</span></td></tr>
+      <tr><td class="kv">—(Demo 未覆盖)</td><td>enrich merge:无锁 / 无广播 / 无溯源</td><td>1. 修改合并接口:加锁 + WS 广播 + 溯源</td><td class="c"><span class="tag ok">增强</span></td></tr>
+      <tr><td>rule / action / playbook 调查体系</td><td class="kv">—(无规则引擎入口)</td><td>1. 新增接口 规则仓库 CRUD 与 evaluate(断言 / 撤销 / 发事件)<br>2. 新增页面 规则仓库(独立入口)<br>3. 页面调整:画布新增推理产物开关与徽标</td><td class="c"><span class="tag rev">新建</span></td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h3>工具组(全局;Demo 未覆盖的原生资产为主)</h3>
+  <table>
+    <tr><th>Demo(三层设计)</th><th>Semantica 原系统(HEAD)</th><th>Semantica 现状(工作树)</th><th class="c">性质</th></tr>
+    <tr><td>回收站:词条 / 业务对象 / 关系 / 种类 四类</td><td class="kv">—(无全局回收站)</td><td>1. 新增页面 全局回收站(四类统一管理)<br>2. 新增接口 回收站汇总 / 单条恢复 / 批量恢复 / 彻底删除<br>3. 页面调整:侧栏新增徽标计数</td><td class="c"><span class="tag rev">新建</span></td></tr>
+    <tr><td class="kv">—(Demo 未覆盖)</td><td>SPARQL 全量口径(HEAD)</td><td>1. 新增页面 推理工作台<br>2. 修改 SPARQL:口径明确为全量历史(含已回收记录,与画布互补)</td><td class="c"><span class="tag ok">增强</span></td></tr>
+    <tr><td class="kv">—(Demo 未覆盖)</td><td>决策链:三处 999_999 全量后过滤 / 切片(决策节点 ×2 + 违规边 ×1)</td><td>1. 修改接口 决策列表:分页下推(不再全量加载后切片)</td><td class="c"><span class="tag ok">增强</span></td></tr>
+    <tr><td class="kv">—(Demo 未覆盖)</td><td>数据增强:导入 / 导出 / 合并(enrich merge 无锁)</td><td>1. 修改合并接口:加锁 + WS 广播 + 溯源</td><td class="c"><span class="tag ok">增强</span></td></tr>
+    <tr><td class="kv">—(Demo 未覆盖;demo 有简版操作日志)</td><td>溯源仅读侧衍生(provenance.py 从 audit store 构建 lineage / report),<b>API 写路径零 track</b>(写侧溯源契约在 HEAD 整体不存在)</td><td>1. 新增溯源:全写路径记录(instances 与 meta 共 20 个写入点)<br>2. 新增页面 管理工作台:查看溯源记录</td><td class="c"><span class="tag ok">增强</span></td></tr>
+    <tr><td class="kv">—(Demo 未覆盖)</td><td>WS 消费仅 ADD_NODE / UPDATE_NODE / ADD_EDGE(前端无 REMOVE / 墓碑消费)</td><td>1. 修改 WS 事件消费:新增墓碑摘牌 / REMOVE(删除与恢复多端实时同步)</td><td class="c"><span class="tag ok">增强</span></td></tr>
+  </table>
+</div>
+
+<h2>三、深度分析(GraphWorkspace)定位与独有能力</h2>
+<div class="card">
+  <p><b>定位(拍板已落)</b>:GraphWorkspace = 原系统的唯一实例画布,现为<b>分析专项工具</b>(深度分析 tab),日常增删改查以实例工作台为唯一主入口。逐能力盘点结论:</p>
+  <table>
+    <tr><th>能力</th><th>实例工作台(新侧)状态</th><th class="c">判定</th></tr>
+    <tr><td>画布增删改查 / WS 事件 / 保存落盘 / subgraph 门控与换锚</td><td>全覆盖(换锚两侧均有:实例台=下拉,深度分析=搜索命中子图外 switchAnchor 换锚重载)且更强(模板约束表单 / 回收站 / 推理产物开关)</td><td class="c">冗余(保留为专项入口)</td></tr>
+    <tr><td><b>时间滑块 TimelinePanel</b>(双时态回放)</td><td>无等价实现——全仓仅 GraphWorkspace 消费</td><td class="c">旧侧独有</td></tr>
+    <tr><td><b>分组视图</b>(社区检测压缩,__community__ 伪节点)</td><td>无等价实现——全仓仅 GraphWorkspace 渲染</td><td class="c">旧侧独有</td></tr>
+  </table>
+  <p><b>结论</b>:深度分析不是待淘汰的缝合残留,是尚未被新架构吸收的分析工具箱,保留现状。独有能力(时间滑块 / 分组视图)下沉到日常入口 = 登记增强项,当前无业务压力不排期(YAGNI)。</p>
+  <div class="risk"><b>观察项</b>:分组视图下点击社区伪节点,右侧面板提示"所选项目无法在当前图谱中直接检查"——语义正确(伪节点无实体),更好的交互是点击展开该社区成员;登记增强项。</div>
+</div>
+
+<h2>四、跨层契约(现状,全部生效)</h2>
+<div class="card">
+  <p><b>① 数据契约</b>:实例 = ContextNode/ContextEdge(双时态);类型 = 图上 owl:Class / owl:ObjectProperty 节点(meta_domain 戳挂种类);模板 = 属性节点 domain + 约束键五键位;<b>变更事件语义矩阵</b>:retract → UPDATE_* + retraction 墓碑(级联边同),purge → REMOVE_*,add/upsert → ADD/UPDATE——消费方按矩阵处理(前端 WS 矩阵已扩展至墓碑摘牌 / REMOVE)。</p>
+  <p><b>② 校验契约</b>:约束键 → to_shacl → validate_graph;服务端模具约束执行(创建 / 编辑对称,required/one_of/pattern → 422);type 校验查图;命名硬校验(PascalCase / camelCase);pattern 入库 compile 预校验。</p>
+  <p><b>③ 溯源与持久化契约</b>:溯源 = 实例层 + meta 层全覆盖(meta.py _track + 10 写入点);持久化 = sidecar ×3(损坏拒覆写护栏)+ 图双落盘(前端 8s + 服务端 5s 防抖)+ 手动按钮兜底;版本 = 提案发布快照(SQLite);term 直写不经快照 = D4 拍板 A 授权模式(横幅标注)。</p>
+  <p><b>④ 活跃视图契约</b>:/api/graph/nodes 默认活跃视图(include_inactive 显式透传);/edges 半线保留由消费方统一闭窗过滤;SPARQL 数据集走<b>全量历史口径</b>(include_inactive=True,含已回收记录,与画布活跃视图互补;口径说明在 UI 档)。</p>
+  <p><b>⑤ 协作契约</b>:无 commit 政策下,双会话并行 = 文件分区独占 + 批次前后快照 + 改动行号证据动工前强制刷新。</p>
+</div>
+
+<h2>五、敞口与挂账(当前全部有效项)</h2>
+<table>
+  <tr><th>项</th><th class="c">级别</th><th>触发 / 处置</th></tr>
+  <tr><td>WS api_key 首帧握手(现 header 优先 / query 回退,本项目 ALLOW_ANONYMOUS + 仅 localhost)</td><td class="c">⬜ 挂账</td><td>部署触发;两端约 30 行,收益≈0</td></tr>
+  <tr><td>B6 引擎级加固(find_node 携带 valid_until;is_retracted 已闭窗兜底)</td><td class="c">⬜ 可选</td><td>消费方走 include_inactive 即可,降级为可选加固</td></tr>
+  <tr><td>多用户并发存储(SQLite 迁移)</td><td class="c">⬜ 挂账</td><td>并发需求出现时启动;sidecar JSON 设计边界=单用户本地</td></tr>
+  <tr><td>模板键位前缀约定(meta_domain / 约束键无前缀隔离,业务同名键会被误消费;实例侧保留字已声明剥离,词条侧 _TERM_RESERVED 已声明)</td><td class="c">🔴 敞口</td><td>需团队决策前缀方案</td></tr>
+  <tr><td>长驻进程约束校验偶发放行(断点 B:新进程 422 正确,20+ 小时老进程偶发 200;重启即愈)</td><td class="c">⬜ 挂账</td><td>异常进程上取证,当前无法追溯</td></tr>
+  <tr><td>深度分析独有能力下沉(时间滑块 / 分组视图;含社区节点点击展开交互优化)</td><td class="c">⬜ 增强项</td><td>登记不排期(YAGNI,无业务压力)</td></tr>
+  <tr><td>D-1 短版变体 2 处(欢迎屏版本徽标 / preview tab 用"COWIN · Semantica"短名)</td><td class="c">⬜ 可选</td><td>用户如需严格全称统一,改 :1696/:1733 两处</td></tr>
+  <tr><td>计划外既有债:tsc 7 个(RecycleBin×2 / OntologyEditor×2 / OntologySummaryTab×2 / GraphWorkspace:3213 ChipTone)</td><td class="c">🔴 既有债</td><td>台账在案,与功能验收口径分离</td></tr>
+  <tr><td>级联自动复原(restore 节点时级联软删边不自动随复原)</td><td class="c">⬜ 可选</td><td>边级 restore/purge 端点已交付,自动级联为可选项</td></tr>
+  <tr><td>flaky 观察一笔(F2 期间 4 用例瞬时失败,复跑两次全绿,定性资源争用)</td><td class="c">台账</td><td>不阻断,持续观察</td></tr>
+</table>
+<div class="fine"><b>已追认项</b>:graph.py subgraph get_neighbors direction="both"(F1,一词后端偏差,用户追认 2026-12-01;纯入边锚空图根因修复,GraphWorkspace 同端点受益)。</div>
+
+<h2>六、证据索引(文件级,行号随迭代漂移不固化)</h2>
+<div class="card">
+  <p><b>引擎</b>:<code>semantica/context/context_graph.py</code>(retract_node / retract_edge / purge_node / is_retracted 闭窗兜底 / unretract_node / window_closed / adjacency_edges / get_neighbors direction)</p>
+  <p><b>会话</b>:<code>semantica/explorer/session.py</code>(include_inactive 透传 / add_nodes_and_edges SKOS 校验 / get_neighbors direction 包装)</p>
+  <p><b>路由</b>:<code>semantica/explorer/routes/</code> — graph.py(subgraph both / include_inactive)· instances.py(薄路由 + restore + 模具校验)· meta.py(kinds / term CRUD / 约束 / _track 溯源 / 损坏护栏)· persistence.py(原子写 / sidecar / autosave)· rules.py(CRUD+evaluate+活跃口径)· sparql.py(活跃数据集)· decisions.py(分页)· ontology.py(注册表 / 提案 409 / 版本 SQLite)</p>
+  <p><b>前端</b>:<code>explorer/src/</code> — App.tsx(侧栏主线 / 工具分组 · WorkspaceShell title 可选 · 品牌统一 · 跨层跳转接线)· OntologyWorkspace/(OntologyManager 注册表 · TermsTab 词条+chip+看实例 · VersionsTab · MetaConstraintsTab 约束模具 · ontologyUrlState.ts 跨层参数单点)· GraphWorkspace/(InstanceWorkspace 日常主入口 · GraphWorkspace 深度分析 · useLoadGraph · InstGraphD3 · TimelinePanel)· VocabularyWorkspace/ · MetaLayerWorkspace/ · RulesWorkspace + ReasoningWorkspace · RecycleBinWorkspace</p>
+  <p><b>测试</b>:explorer/tests(192,含 ontologyUrlState 15 · deterministic 渲染 · 交互与布局)· scripts/(9 冒烟 + test_b1_retract_filter + test_b1_restart)</p>
+  <p><b>规划与追溯</b>:本文档 v5.0(现状定稿)· 实施计划 docs/superpowers/plans/2026-12-01-fusion-closeout.md · 历史台账 docs/migration-audit-evidence.html · 快照链 D:\project\semantica-v2-backups\(snap-fusion-plan-1524 起 + snap-f1..f4 pre/post)</p>
+</div>
+
+<div class="card">
+  <h3>尾注</h3>
+  <p>本文档为<b>现状定稿</b>:内容以 F1–F4 落地后的当前工作树为准,历史修正记录(v3 对照 / v4 复盘 / 偏移清单 / 逐行检验)已按指令删除——如需考古,快照链与 migration-audit-evidence.html 完整保留。后续功能变更时,直接在本文档对应章节更新状态与映射,不再追加增补节。</p>
+  <p>文档内行号不固化(随迭代漂移),证据一律文件级定位。</p>
+</div>
+
+</body>
+</html>

@@ -377,62 +377,92 @@ async def merge_nodes(
     if node is None:
         raise HTTPException(status_code=404, detail=f"Primary node '{primary_id}' not found")
 
+    # P1 fix: merge mutates graph internals directly, which bypasses the
+    # ContextGraph mutation callback (no WS broadcast, no revision bump) and
+    # used to run without the session lock. Take the session lock, and emit
+    # mutation events explicitly so search-index/WS consumers stay consistent.
+    notify = getattr(session.graph, "mutation_callback", None)
+
+    def _emit(event_type: str, entity_id: str, payload: Optional[Dict] = None) -> None:
+        if notify:
+            try:
+                notify(event_type, entity_id, payload or {})
+            except Exception:  # noqa: BLE001 — broadcast must never break merge
+                logger.debug("mutation notify failed for %s", entity_id, exc_info=True)
+
     def _do_merge() -> tuple[list[str], int]:
         removed: list[str] = []
         edges_updated = 0
         graph = session.graph
 
-        for duplicate_id in duplicate_ids:
-            if duplicate_id == primary_id or duplicate_id not in graph:
-                continue
+        with session._lock:
+            for duplicate_id in duplicate_ids:
+                if duplicate_id == primary_id or duplicate_id not in graph:
+                    continue
 
-            duplicate_node = graph.nodes.get(duplicate_id)
-            primary_node = graph.nodes.get(primary_id)
-            if duplicate_node and primary_node:
-                for key, value in (duplicate_node.properties or {}).items():
-                    if key not in (primary_node.properties or {}):
-                        primary_node.properties[key] = value
-                        primary_node.metadata[key] = value
+                duplicate_node = graph.nodes.get(duplicate_id)
+                primary_node = graph.nodes.get(primary_id)
+                if duplicate_node and primary_node:
+                    for key, value in (duplicate_node.properties or {}).items():
+                        if key not in (primary_node.properties or {}):
+                            primary_node.properties[key] = value
+                            primary_node.metadata[key] = value
+                    # full node payload so WS consumers do not blank the node's
+                    # label/properties while re-rendering the merged result
+                    _emit("UPDATE_NODE", primary_id, primary_node.to_dict())
 
-            edges_to_add = []
-            retained_edges = []
-            for edge in list(graph.edges):
-                if edge.source_id == duplicate_id or edge.target_id == duplicate_id:
-                    new_source = primary_id if edge.source_id == duplicate_id else edge.source_id
-                    new_target = primary_id if edge.target_id == duplicate_id else edge.target_id
-                    if new_source != new_target:
-                        edges_to_add.append(
-                            {
-                                "source_id": new_source,
-                                "target_id": new_target,
-                                "type": edge.edge_type,
-                                "weight": edge.weight,
-                                "properties": edge.metadata,
-                            }
-                        )
-                        edges_updated += 1
-                else:
-                    retained_edges.append(edge)
+                edges_to_add = []
+                retained_edges = []
+                for edge in list(graph.edges):
+                    if edge.source_id == duplicate_id or edge.target_id == duplicate_id:
+                        new_source = primary_id if edge.source_id == duplicate_id else edge.source_id
+                        new_target = primary_id if edge.target_id == duplicate_id else edge.target_id
+                        if new_source != new_target:
+                            edges_to_add.append(
+                                {
+                                    "source_id": new_source,
+                                    "target_id": new_target,
+                                    "type": edge.edge_type,
+                                    "weight": edge.weight,
+                                    "properties": edge.metadata,
+                                }
+                            )
+                            edges_updated += 1
+                    else:
+                        retained_edges.append(edge)
 
-            graph.edges = retained_edges
-            graph._adjacency.pop(duplicate_id, None)
-            for adjacency in graph._adjacency.values():
-                adjacency[:] = [edge for edge in adjacency if edge.target_id != duplicate_id]
-            graph.edge_type_index.clear()
-            for edge in graph.edges:
-                graph.edge_type_index[edge.edge_type].append(edge)
+                graph.edges = retained_edges
+                graph._adjacency.pop(duplicate_id, None)
+                for adjacency in graph._adjacency.values():
+                    adjacency[:] = [edge for edge in adjacency if edge.target_id != duplicate_id]
+                graph.edge_type_index.clear()
+                for edge in graph.edges:
+                    graph.edge_type_index[edge.edge_type].append(edge)
 
-            old_type = graph.nodes[duplicate_id].node_type
-            graph.node_type_index.get(old_type, set()).discard(duplicate_id)
-            del graph.nodes[duplicate_id]
-            removed.append(duplicate_id)
+                old_type = graph.nodes[duplicate_id].node_type
+                graph.node_type_index.get(old_type, set()).discard(duplicate_id)
+                del graph.nodes[duplicate_id]
+                removed.append(duplicate_id)
+                _emit("REMOVE_NODE", duplicate_id, {"id": duplicate_id, "type": old_type})
 
-            if edges_to_add:
-                graph.add_edges(edges_to_add)
+                if edges_to_add:
+                    graph.add_edges(edges_to_add)
 
         return removed, edges_updated
 
     removed_ids, edges_updated = await asyncio.to_thread(_do_merge)
     if removed_ids:
         await asyncio.to_thread(session.rebuild_search_index)
+        try:
+            for dup in removed_ids:
+                session.provenance_manager.track_entity(
+                    dup,
+                    source="explorer-admin",
+                    entity_type="instance",
+                    agent_id="explorer-admin",
+                    revision_type="merge",
+                    raise_on_error=False,
+                )
+        except Exception:  # noqa: BLE001 — provenance is best effort
+            logger.debug("merge provenance tracking failed", exc_info=True)
     return MergeResponse(merged_into=primary_id, removed_ids=removed_ids, edges_updated=edges_updated)

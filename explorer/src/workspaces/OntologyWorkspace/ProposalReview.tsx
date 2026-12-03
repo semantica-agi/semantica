@@ -235,7 +235,7 @@ export function ProposalReview({ proposalId }: { proposalId: string }) {
   };
 
   const commentsPanelStyle: React.CSSProperties = {
-    width: "320px",
+    width: "clamp(260px, 24vw, 320px)",
     background: "rgba(255, 255, 255, 0.8)",
     borderRadius: "8px",
     border: "1px solid rgba(54, 110, 244, 0.12)",

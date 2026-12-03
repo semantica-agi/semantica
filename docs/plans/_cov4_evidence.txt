@@ -1,0 +1,42 @@
+## 批2:本体中心全生命周期
+[PASS] POST /api/ontology/preview -> 200 (期望 200) preview 解析预览 
+[FAIL] POST /api/ontology/create -> 422 (期望 200) create 注册+落图 [{'type': 'missing', 'loc': ['body', 'namespace'], 'msg': 'Field required', 'input': {'content': '@prefix owl: <http://www.w3.org/2002/07/ow
+[FAIL] GET /api/ontology/graph?uri=http://x/cov-onto -> 404 (期望 200) graph cov-onto Ontology not found in registry.
+[FAIL] PATCH /api/ontology/http://x/cov-onto/toggle -> 404 (期望 200) toggle 禁用 Ontology not found in registry.
+[FAIL] PATCH /api/ontology/http://x/cov-onto/toggle -> 404 (期望 200) toggle 恢复 Ontology not found in registry.
+[FAIL] POST /api/ontology/http://x/cov-onto/refresh -> 404 (期望 200) refresh 重扫描 Ontology not found in registry.
+[PASS] PATCH /api/ontology/draft -> 200 (期望 200) draft 保存 
+[PASS] GET /api/ontology/drafts/http://x/cov-onto -> 200 (期望 200) drafts 列表 
+[PASS] GET /api/ontology/draft/draft_f7a48bb1f5c2 -> 200 (期望 200) draft 读取 
+[PASS] POST /api/ontology/propose -> 200 (期望 200) propose 
+[PASS] GET /api/ontology/proposals -> 200 (期望 200) proposals 列表 
+[PASS] POST /api/ontology/proposals/prop_cb6a5f88a598/comment -> 200 (期望 200) comment 
+[PASS] POST /api/ontology/proposals/prop_cb6a5f88a598/approve -> 200 (期望 200) approve 
+[PASS] POST /api/ontology/proposals/prop_cb6a5f88a598/publish -> 200 (期望 200) publish(写 CovExtra 入图) 
+[PASS] GET /api/ontology/versions/http://x/cov-onto -> 200 (期望 200) versions cov-onto 
+[PASS] GET /api/ontology/versions/MES_WMS -> 200 (期望 200) versions MES(基线参照) 
+  compare 跳过:版本数 0 < 2(如实记录)
+[FAIL] DELETE /api/ontology/http://x/cov-onto -> 404 (期望 200) DELETE cov-onto 注册 Ontology not found in registry.
+[FAIL] DELETE /api/ontology/term-node/CovExtra/purge -> 404 (期望 200) 清理 CovExtra 词条不存在: CovExtra
+## 批3:决策 + reason + markdown
+[PASS] POST /api/import -> 200 (期望 200) import 决策节点 
+[PASS] GET /api/decisions -> 200 (期望 200) decisions 列表(应含 COV-DEC-1) 
+[PASS] GET /api/decisions?category=coverage -> 200 (期望 200) decisions category 过滤 
+[PASS] GET /api/decisions/COV-DEC-1 -> 200 (期望 200) decisions 详情 
+[PASS] GET /api/decisions/COV-DEC-1/chain -> 200 (期望 200) 因果链(空态) 
+[PASS] GET /api/decisions/COV-DEC-1/precedents -> 200 (期望 200) 先例(空态) 
+[PASS] GET /api/decisions/COV-DEC-1/compliance -> 200 (期望 200) 合规 
+[FAIL] GET /api/decisions/causal-distance?source_id=COV-DEC-1&target_id=L001 -> 422 (期望 200) 因果距离 [{'type': 'missing', 'loc': ['query', 'source'], 'msg': 'Field required', 'input': None}, {'type': 'missing', 'loc': ['query', 'target'], 'm
+[PASS] DELETE /api/instances/node/COV-DEC-1 -> 200 (期望 200) 清理 COV-DEC-1 
+[PASS] POST /api/reason -> 200 (期望 200) reason 前向推理 
+[PASS] GET /api/markdown/context-node/L001 -> 200 (期望 200) markdown GET 
+[FAIL] PUT /api/markdown/context-node/L001 -> 422 (期望 200) markdown PUT {'code': 'invalid_markdown_frontmatter', 'message': "Invalid Markdown frontmatter in node 'L001': document must start with '---'."}
+[PASS] GET /api/markdown/context-node/L001 -> 200 (期望 200) markdown 回读 
+[FAIL] PUT /api/markdown/context-node/L001 -> 422 (期望 200) markdown 恢复原文 {'code': 'invalid_markdown_frontmatter', 'message': "Invalid Markdown frontmatter in node 'L001': document must start with '---'."}
+## 批4:导入导出往返
+[PASS] POST /api/export -> 200 (期望 200) export 全图 
+[PASS] POST /api/import -> 200 (期望 200) import 最小 json 
+[FAIL] POST /api/import -> 400 (期望 200) import 幂等(二次导入) Invalid multipart data.
+[PASS] DELETE /api/instances/node/COV-IMP-1 -> 200 (期望 200) 清理 COV-IMP-1 
+
+== 批2-4 汇总: PASS=25 FAIL=11 ==

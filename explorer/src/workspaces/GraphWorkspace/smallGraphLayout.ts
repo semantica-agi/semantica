@@ -1,4 +1,6 @@
 export const SMALL_GRAPH_MAX_NODES = 48;
+/** 小图布局只服务「多而小的连通分量」;单个大分量绕圆排布不可读,应走 FA2。 */
+export const SMALL_GRAPH_MAX_COMPONENT = 16;
 const PROVIDED_COORDINATE_COVERAGE = 0.92;
 const MAX_COMPONENT_RADIUS = 78;
 const COMPONENT_GAP = 48;
@@ -8,19 +10,60 @@ type LayoutEdge = {
   target: string;
 };
 
-export function shouldUseSmallGraphLayout(nodeCount: number, coordinateCoverage: number): boolean {
+/** 最大连通分量节点数(与 buildSmallGraphSeedPositions 同款 BFS)。 */
+export function largestComponentSize(nodeIds: string[], edges: LayoutEdge[]): number {
+  const ids = [...new Set(nodeIds)];
+  const adjacency = new Map(ids.map((id) => [id, new Set<string>()]));
+  edges.forEach(({ source, target }) => {
+    if (!adjacency.has(source) || !adjacency.has(target) || source === target) return;
+    adjacency.get(source)?.add(target);
+    adjacency.get(target)?.add(source);
+  });
+  const visited = new Set<string>();
+  let largest = 0;
+  ids.forEach((start) => {
+    if (visited.has(start)) return;
+    let count = 0;
+    const queue = [start];
+    visited.add(start);
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current) continue;
+      count += 1;
+      (adjacency.get(current) ?? []).forEach((neighbor) => {
+        if (!visited.has(neighbor)) {
+          visited.add(neighbor);
+          queue.push(neighbor);
+        }
+      });
+    }
+    if (count > largest) largest = count;
+  });
+  return largest;
+}
+
+export function shouldUseSmallGraphLayout(
+  nodeCount: number,
+  coordinateCoverage: number,
+  maxComponentSize = Infinity,
+): boolean {
   return nodeCount > 0
     && nodeCount <= SMALL_GRAPH_MAX_NODES
+    && maxComponentSize <= SMALL_GRAPH_MAX_COMPONENT
     && coordinateCoverage < PROVIDED_COORDINATE_COVERAGE;
 }
 
-export function resolveGraphLayoutDecision(nodeCount: number, coordinateCoverage: number): {
+export function resolveGraphLayoutDecision(
+  nodeCount: number,
+  coordinateCoverage: number,
+  maxComponentSize = Infinity,
+): {
   useProvidedCoordinates: boolean;
   useSmallGraphLayout: boolean;
   layoutReady: boolean;
 } {
   const useProvidedCoordinates = coordinateCoverage >= PROVIDED_COORDINATE_COVERAGE;
-  const useSmallGraphLayout = shouldUseSmallGraphLayout(nodeCount, coordinateCoverage);
+  const useSmallGraphLayout = shouldUseSmallGraphLayout(nodeCount, coordinateCoverage, maxComponentSize);
   return {
     useProvidedCoordinates,
     useSmallGraphLayout,

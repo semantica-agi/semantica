@@ -141,7 +141,13 @@ def parse_skos_file(file_bytes: bytes, rdf_format: str = "turtle") -> Tuple[List
         SKOS.inScheme: "skos:inScheme",
         SKOS.related: "skos:related",
         SKOS.topConceptOf: "skos:topConceptOf",
-        SKOS.hasTopConcept: "skos:hasTopConcept"
+        SKOS.hasTopConcept: "skos:hasTopConcept",
+        # K11-D5: 5 类 match 边此前被静默丢弃,补齐提取
+        SKOS.exactMatch: "skos:exactMatch",
+        SKOS.closeMatch: "skos:closeMatch",
+        SKOS.broadMatch: "skos:broadMatch",
+        SKOS.narrowMatch: "skos:narrowMatch",
+        SKOS.relatedMatch: "skos:relatedMatch",
     }
     
     for pred, edge_type in structural_preds.items():

@@ -1,4 +1,5 @@
-﻿import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { batchMergeEdges, batchMergeNodes, clearGraph } from "../../store/graphStore";
 import type { EdgeAttributes, NodeAttributes } from "../../store/graphStore";
 import { curveGroupForPair, pairRegistryKey } from "../../store/edgePairKeys.js";
@@ -18,6 +19,7 @@ import { classifyEntityShape } from "./graphEntityShape";
 import { createGraphLoadProgress } from "./graphLoading";
 import {
   buildSmallGraphSeedPositions,
+  largestComponentSize,
   resolveGraphLayoutDecision,
   resolveNodeLayoutPosition,
 } from "./smallGraphLayout";
@@ -322,6 +324,52 @@ interface EdgeListResponse {
 }
 
 const PAGE_LIMIT = 1000;
+// P1-UI: 大图默认局部加载阈值 —— 超过则走 /api/graph/subgraph 锚点子图,
+// 而不是全量 nodes+edges 分页(传输/渲染减负;存储层规模另立项)
+const FULL_LOAD_MAX_NODES = 500;
+
+async function fetchSubgraph(
+  signal: AbortSignal,
+  anchorOverride?: string,
+): Promise<{ nodes: ApiNode[]; edges: ApiEdge[]; anchor: string; depth: number; truncated: boolean }> {
+  // 锚点选择:优先显式换锚(搜索命中子图外节点);否则取当前图第一个节点
+  let anchor = anchorOverride?.trim() || "";
+  if (!anchor) {
+    const seedUrl = new URL("/api/graph/nodes", window.location.origin);
+    seedUrl.searchParams.set("limit", "1");
+    const seedRes = await fetch(seedUrl.toString(), { signal });
+    if (!seedRes.ok) throw new Error(`Fetch failed: ${seedRes.status}${await fetchErrorDetail(seedRes)}`);
+    const seedData = await seedRes.json();
+    anchor = seedData?.nodes?.[0]?.id || "";
+  }
+  if (!anchor) return { nodes: [], edges: [], anchor: "", depth: 2, truncated: false };
+
+  const url = new URL("/api/graph/subgraph", window.location.origin);
+  url.searchParams.set("anchor", anchor);
+  url.searchParams.set("depth", "2");
+  url.searchParams.set("max_nodes", "400");
+  const res = await fetch(url.toString(), { signal });
+  if (!res.ok) throw new Error(`Fetch failed: ${res.status}${await fetchErrorDetail(res)}`);
+  const data = await res.json();
+  const nodes: ApiNode[] = (data.nodes ?? []).map((n: Record<string, unknown>) => ({
+    id: String(n.id),
+    type: String(n.type ?? ""),
+    content: String(n.content ?? ""),
+    properties: (n.properties ?? {}) as Record<string, unknown>,
+    valid_from: (n.valid_from ?? null) as string | null,
+    valid_until: (n.valid_until ?? null) as string | null,
+  }));
+  const edges: ApiEdge[] = (data.edges ?? []).map((e: Record<string, unknown>) => ({
+    id: String(e.id),
+    familyId: String(e.familyId ?? e.id),
+    source: String(e.source ?? e.source_id ?? ""),
+    target: String(e.target ?? e.target_id ?? ""),
+    type: String(e.type ?? "related_to"),
+    weight: typeof e.weight === "number" ? e.weight : 1,
+    properties: (e.properties ?? {}) as Record<string, unknown>,
+  }));
+  return { nodes, edges, anchor, depth: 2, truncated: Boolean(data.truncated) };
+}
 
 /** Surface the server's `detail` message (e.g. auth/setup guidance) on non-OK responses. */
 async function fetchErrorDetail(response: Response): Promise<string> {
@@ -476,9 +524,14 @@ interface UseLoadGraphOptions {
 
 export function useLoadGraph(options: UseLoadGraphOptions = {}) {
   const { enabled = true, onGraphReady, onProgress } = options;
+  // B4: 换锚重载 —— override 变化即换 queryKey,react-query 自动重拉子图
+  const [anchorOverride, setAnchorOverride] = useState<string | null>(null);
+  const switchAnchor = useCallback((nodeId: string) => {
+    setAnchorOverride(nodeId);
+  }, []);
 
-  return useQuery<GraphLoadSummary>({
-    queryKey: ["graph", "full-load"],
+  const query = useQuery<GraphLoadSummary>({
+    queryKey: ["graph", "full-load", anchorOverride],
     enabled,
     staleTime: Infinity,
     retry: 0,
@@ -494,15 +547,30 @@ export function useLoadGraph(options: UseLoadGraphOptions = {}) {
         message: "正在准备图谱会话",
       }));
 
-      const fetchedNodes = await fetchAllNodes(signal, onProgress);
-      const nodeIds = new Set(fetchedNodes.map((node) => node.id));
-      const fetchedEdges = await fetchAllEdges(
-        signal,
-        nodeIds,
-        { loaded: fetchedNodes.length, total: fetchedNodes.length },
-        onProgress,
-      );
+      // P1-UI: 大图优先局部子图加载;小图保持全量(行为不变)
+      const statsRes = await fetch("/api/graph/stats", { signal });
+      const statsData = statsRes.ok ? await statsRes.json() : null;
+      const totalNodeCount = Number(statsData?.node_count ?? 0);
+      let fetchedNodes: ApiNode[];
+      let fetchedEdges: ApiEdge[];
+      let loadNote = "";
+      if (totalNodeCount > FULL_LOAD_MAX_NODES) {
+        const sub = await fetchSubgraph(signal, anchorOverride ?? undefined);
+        fetchedNodes = sub.nodes;
+        fetchedEdges = sub.edges;
+        loadNote = `局部视图:锚点 ${sub.anchor || "—"} · 深度 ${sub.depth}${sub.truncated ? " · 已截断" : ""} · 全图 ${totalNodeCount} 节点,请用搜索定位其余节点`;
+      } else {
+        fetchedNodes = await fetchAllNodes(signal, onProgress);
+        const nodeIds = new Set(fetchedNodes.map((node) => node.id));
+        fetchedEdges = await fetchAllEdges(
+          signal,
+          nodeIds,
+          { loaded: fetchedNodes.length, total: fetchedNodes.length },
+          onProgress,
+        );
+      }
 
+      const nodeIds = new Set(fetchedNodes.map((node) => node.id));
       const degreeByNode = new Map<string, number>();
       for (const nodeId of nodeIds) {
         degreeByNode.set(nodeId, 0);
@@ -562,7 +630,14 @@ export function useLoadGraph(options: UseLoadGraphOptions = {}) {
         useProvidedCoordinates,
         useSmallGraphLayout,
         layoutReady,
-      } = resolveGraphLayoutDecision(fetchedNodes.length, coordinateCoverage);
+      } = resolveGraphLayoutDecision(
+        fetchedNodes.length,
+        coordinateCoverage,
+        largestComponentSize(
+          fetchedNodes.map((node) => node.id),
+          fetchedEdges,
+        ),
+      );
       const seededPositions = useProvidedCoordinates
         ? null
         : useSmallGraphLayout
@@ -661,8 +736,8 @@ export function useLoadGraph(options: UseLoadGraphOptions = {}) {
             weight: edge.weight,
             edgeType: edge.type,
             properties: edge.properties,
-            size: clamp(0.18, 0.22 + Math.sqrt(Math.max(Number(edge.weight) || 1, 1)) * 0.2, 0.88),
-            baseSize: clamp(0.18, 0.22 + Math.sqrt(Math.max(Number(edge.weight) || 1, 1)) * 0.2, 0.88),
+            size: clamp(0.9, 0.9 + Math.sqrt(Math.max(Number(edge.weight) || 1, 1)) * 0.3, 1.6), // K7: 0.18-0.88px 太细看不清,对齐 InstGraphD3 的 1.5px 观感
+            baseSize: clamp(0.9, 0.9 + Math.sqrt(Math.max(Number(edge.weight) || 1, 1)) * 0.3, 1.6),
             color: GRAPH_THEME.palette.muted.edgeStructure,
             baseColor: GRAPH_THEME.palette.muted.edgeStructure,
             mutedColor: GRAPH_THEME.palette.muted.edgeOverview,
@@ -716,6 +791,7 @@ export function useLoadGraph(options: UseLoadGraphOptions = {}) {
         nodeCount: nodesToMerge.length,
         edgeCount: edgesToMerge.length,
         loadTimeMs: Math.round(performance.now() - startedAt),
+        loadNote: loadNote || undefined,
         hasCoordinates: useProvidedCoordinates,
         layoutSource: useProvidedCoordinates ? "provided" : "runtime",
         layoutReady,
@@ -738,6 +814,7 @@ export function useLoadGraph(options: UseLoadGraphOptions = {}) {
       return summary;
     },
   });
+  return { ...query, anchorOverride, switchAnchor };
 }
 
 export function useReloadGraph() {

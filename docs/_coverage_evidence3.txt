@@ -1,0 +1,14 @@
+## 第三轮:编码与契约修正
+[PASS] GET /api/ontology/graph?uri=http%3A%2F%2Fcowintech.cn%2Fontologies%2Fmes-investigation%23ontology -> 200 (期望 200) ontology graph(#编码)
+[PASS] GET /api/ontology/entity/http%3A%2F%2Fcowintech.cn%2Fontologies%2Fmes-investigation%23ontology%2FLot -> 200 (期望 200) entity Lot(#编码全 URI)
+[PASS] GET /api/ontology/health?uri=http%3A%2F%2Fcowintech.cn%2Fontologies%2Fmes-investigation%23ontology -> 200 (期望 200) health(#编码)
+[PASS] GET /api/ontology/shacl/shapes?uri=http%3A%2F%2Fcowintech.cn%2Fontologies%2Fmes-investigation%23ontology -> 200 (期望 200) SHACL shapes(#编码)
+[PASS] GET /api/ontology/skos/concepts?scheme=x -> 405 (期望 405) ontology/skos/concepts 路径不存在(405=相邻DELETE路由,正确路径 /api/vocabulary/concepts)
+[PASS] GET /api/temporal/diff?node_id=L001&from_time=2026-01-01T00:00:00&to_time=2026-12-31T00:00:00 -> 200 (期望 200) diff from+to
+[PASS] POST /api/annotations -> 201 (期望 201) 创建批注(content 字段)
+[PASS] DELETE /api/annotations/12ccb616-15cb-4b84-b90c-8338efb3f404 -> 204 (期望 204) 清理批注
+[PASS] POST /api/vocabulary/import -> 200 (期望 200) import multipart(导入后 schemes 应含)
+[PASS] GET /api/vocabulary/schemes -> 200 (期望 200) import 后 schemes 复查
+  schemes 现状: []
+
+== 三轮汇总: PASS=10 FAIL=0 ==

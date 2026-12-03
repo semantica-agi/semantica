@@ -253,7 +253,12 @@ export function OntologyEditor() {
     let cancelled = false;
     const requested = requestedEntityUri();
     Promise.all([
-      fetch("/api/ontology/registry").then((response) => (response.ok ? response.json() : [])),
+      fetch("/api/ontology/registry")
+        .then((response) => (response.ok ? response.json() : []))
+        .then((entries: RegistryEntry[]) =>
+          // 数据同步:禁用/空壳本体排到末尾,默认选中启用的本体(曾默认落在 LiveP3 空壳上导致 404)
+          [...entries].sort((a, b) => Number(b.enabled === true) - Number(a.enabled === true)),
+        ),
       requested
         ? loadOntologyEntityOwner(requested).catch(() => undefined)
         : Promise.resolve(undefined),
@@ -365,15 +370,38 @@ export function OntologyEditor() {
   }, [nodes, setEdges]);
 
   const addIndividual = useCallback(() => {
-    const newId = `ind_${Date.now()}`;
-    const newNode: OntologyNode = {
-      id: newId,
-      type: "classNode",
-      position: { x: Math.random() * 400, y: Math.random() * 300 },
-      data: { label: "新个体", type: "owl:NamedIndividual", entityType: "external" },
-    };
-    setNodes((nds) => [...nds, newNode]);
-  }, [setNodes]);
+    // P2 必修②:个体(individual)= 实例层数据,不属于本体 diff——原实现把
+    // 节点加进画布但不进 diff,保存后静默丢失。改为引导到实例层 API 创建。
+    const selected = selectedElement;
+    const classId =
+      selected && !("source" in selected) && selected.data?.entityType !== "external"
+        ? selected.id
+        : "";
+    // M1: 无选中类时默认 "Thing" 几乎必然 422(Thing 极少发布)——直接引导,不发无效请求
+    if (!classId) {
+      window.alert("请先在画布上选中一个类,再添加个体(个体将在实例层以该类创建;类需已发布)。");
+      return;
+    }
+    const name = window.prompt("个体名称(将在实例层创建,类型为当前选中的类):", "新个体");
+    if (!name) return;
+    fetch("/api/instances/node", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        classId
+          ? { type: classId, content: name }
+          : { type: "Thing", content: name },
+      ),
+    })
+      .then((res) => {
+        if (res.ok) {
+          window.alert(`个体「${name}」已在实例层创建${classId ? `(类型 ${classId})` : "(默认类型 Thing,可先选中一个类再添加)"}`);
+        } else {
+          return res.json().then((b) => window.alert(`创建失败:${b.detail ?? res.status}`));
+        }
+      })
+      .catch((err) => window.alert(`创建失败:${String(err)}`));
+  }, [selectedElement]);
 
   const addRestriction = useCallback(() => {
     setDraftDiff((prev) => ({
@@ -417,7 +445,32 @@ export function OntologyEditor() {
       });
       if (response.ok) {
         const data = await response.json();
-        alert(`草稿已保存：${data.draft_id}`);
+        // P2 必修①:保存草稿后立即提交提案,打通 editor→propose→(VersionsTab)approve/publish
+        try {
+          const proposeResponse = await fetch("/api/ontology/propose", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              draft_id: data.draft_id,
+              ontology_uri: ontologyUri,
+              summary: "可视化编辑器更改",
+            }),
+          });
+          if (proposeResponse.status === 409) {
+            const conflict = await proposeResponse.json().catch(() => null);
+            alert(`该本体已有待批提案（${conflict?.detail?.proposal_id ?? "?"}），请先到「版本」页批准/拒绝后再提交新提案。`);
+            return;
+          }
+          if (proposeResponse.ok) {
+            const proposal = await proposeResponse.json();
+            alert(`草稿已保存并提交提案：${proposal.proposal_id}\n请到「版本」页批准并发布。`);
+            return;
+          }
+          console.warn("propose failed", proposeResponse.status);
+        } catch (proposeError) {
+          console.error("Failed to propose draft:", proposeError);
+        }
+        alert(`草稿已保存：${data.draft_id}（自动提交提案失败，请到「版本」页手动提案）`);
       }
     } catch (error) {
       console.error("Failed to save draft:", error);
@@ -544,7 +597,7 @@ export function OntologyEditor() {
   };
 
   const detailPanelStyle: React.CSSProperties = {
-    flex: "0 0 320px",
+    flex: "0 0 clamp(240px, 24vw, 320px)",
     width: "320px",
     minWidth: "320px",
     boxSizing: "border-box",
@@ -556,7 +609,7 @@ export function OntologyEditor() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "#eeeeee" }}>
+    <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, height: "100%", background: "#eeeeee" }}>
       <style>{ontologyFlowThemeCss}</style>
       <div style={toolbarStyle}>
         <select

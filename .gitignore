@@ -126,3 +126,16 @@ demo_out/
 
 # Worktrees
 .worktrees/
+
+# Explorer admin tooling artifacts (P0-P3)
+graphify-out/
+.ua/
+semantica-ontology-model.json
+semantica-ontology-versions.db
+semantica-meta-domains.json
+semantica-rules.json
+provenance.db
+
+# K6 卫生:本地临时脚本
+/tmp_*.py
+/tmp_*.ps1

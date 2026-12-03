@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { loadOntologyRegistry } from "./api";
 import {
   Layers,
   GitMerge,
@@ -39,10 +40,28 @@ interface Proposal {
 
 export function VersionsTab() {
   const [ontologyUri, setOntologyUri] = useState<string>("");
+  // K3-3.1: 本体改手输 URI 为注册表下拉(默认选启用本体;禁用/空壳排后由 api 排序保证)
+  const [registry, setRegistry] = useState<Array<{ uri: string; name: string; enabled?: boolean }>>([]);
+  useEffect(() => {
+    let ignore = false;
+    loadOntologyRegistry()
+      .then((entries) => { if (!ignore) setRegistry(entries); })
+      .catch(() => undefined);
+    return () => { ignore = true; };
+  }, []);
+  // 注册表就绪后,若当前 URI 为空则默认选第一个启用本体
+  useEffect(() => {
+    if (!ontologyUri && registry.length) {
+      setOntologyUri((registry.find((e) => e.enabled !== false) ?? registry[0]).uri);
+    }
+  }, [registry, ontologyUri]);
   const [versions, setVersions] = useState<VersionEntry[]>([]);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(null);
   const [showProposalModal, setShowProposalModal] = useState(false);
+  const [commentAuthor, setCommentAuthor] = useState("");
+  const [commentText, setCommentText] = useState("");
+  const [commentSaving, setCommentSaving] = useState(false);
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [comparePair, setComparePair] = useState<{ v1: string; v2: string } | null>(null);
   const [compareResult, setCompareResult] = useState<Record<string, any> | null>(null);
@@ -215,6 +234,35 @@ export function VersionsTab() {
     }
   }, [comparePair, ontologyUri]);
 
+  const submitComment = useCallback(async () => {
+    if (!selectedProposal || !commentText.trim()) return;
+    setCommentSaving(true);
+    setError("");
+    try {
+      const r = await fetch(`/api/ontology/proposals/${selectedProposal.proposal_id}/comment`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          element_uri: selectedProposal.ontology_uri,
+          text: commentText,
+          author: commentAuthor.trim() || "anonymous",
+        }),
+      });
+      if (!r.ok) throw new Error((await r.json()).detail || `状态码 ${r.status}`);
+      setCommentText("");
+      const fresh = await fetch("/api/ontology/proposals");
+      if (fresh.ok) {
+        const list = await fresh.json();
+        setProposals(list);
+        setSelectedProposal(list.find((x: Proposal) => x.proposal_id === selectedProposal.proposal_id) ?? selectedProposal);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "评论提交失败");
+    } finally {
+      setCommentSaving(false);
+    }
+  }, [selectedProposal, commentAuthor, commentText]);
+
   const getStateIcon = (state: string) => {
     switch (state) {
       case "published":
@@ -234,27 +282,65 @@ export function VersionsTab() {
     display: "flex",
     flexDirection: "column",
     height: "100%",
-    background: "#eeeeee",
     padding: "20px",
-    overflow: "auto",
+    gap: "16px",
+    overflow: "hidden",
   };
 
-  const headerStyle: React.CSSProperties = {
+  // 注册表/对齐 tab 同款 hero 令牌(紧凑单行)
+  const heroStyle: React.CSSProperties = {
     display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: "20px",
+    alignItems: "baseline",
+    gap: 12,
+    padding: "12px 18px",
+    border: "1px solid rgba(54, 110, 244,0.12)",
+    borderRadius: 16,
+    background: "linear-gradient(135deg, rgba(255, 255, 255,0.94), rgba(255, 255, 255,0.9))",
+    flexShrink: 0,
+    flexWrap: "wrap",
   };
 
-  const titleStyle: React.CSSProperties = {
+  const heroTitleStyle: React.CSSProperties = {
     margin: 0,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 7,
     color: "rgba(0, 0, 0, 0.9)",
-    fontSize: "20px",
-    fontWeight: "700",
+    fontSize: 17,
+    letterSpacing: "-0.02em",
+    whiteSpace: "nowrap",
+  };
+
+  const heroTextStyle: React.CSSProperties = {
+    margin: 0,
+    color: "rgba(0, 0, 0, 0.6)",
+    lineHeight: 1.5,
+    fontSize: 12.5,
+  };
+
+  // 工具栏 + 两个分区合并成的单张内容卡(撑满剩余高度,列表内滚)
+  const contentCardStyle: React.CSSProperties = {
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minHeight: 0,
+    border: "1px solid rgba(54, 110, 244,0.12)",
+    borderRadius: 20,
+    background: "rgba(255, 255, 255,0.78)",
+    overflow: "hidden",
+  };
+
+  const toolbarRowStyle: React.CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    padding: "12px 16px",
+    borderBottom: "1px solid rgba(54, 110, 244,0.1)",
+    flexShrink: 0,
   };
 
   const sectionStyle: React.CSSProperties = {
-    marginBottom: "24px",
+    padding: "14px 16px",
   };
 
   const sectionTitleStyle: React.CSSProperties = {
@@ -271,6 +357,26 @@ export function VersionsTab() {
     display: "flex",
     flexDirection: "column",
     gap: "8px",
+    minHeight: 0,
+    overflowY: "auto",
+  };
+
+  // 版本历史:占自然高度,空间不足时可收缩内滚;变更提案:吃掉全部剩余高度
+  const versionSectionStyle: React.CSSProperties = {
+    ...sectionStyle,
+    borderBottom: "1px solid rgba(54, 110, 244,0.1)",
+    display: "flex",
+    flexDirection: "column",
+    flex: "0 1 auto",
+    minHeight: 0,
+  };
+
+  const proposalSectionStyle: React.CSSProperties = {
+    ...sectionStyle,
+    display: "flex",
+    flexDirection: "column",
+    flex: "1 1 0",
+    minHeight: 0,
   };
 
   const itemStyle: React.CSSProperties = {
@@ -302,8 +408,15 @@ export function VersionsTab() {
     minWidth: "480px",
     maxWidth: "640px",
     maxHeight: "80vh",
-    overflow: "auto",
+    display: "flex",
+    flexDirection: "column",
     backdropFilter: "blur(18px)",
+  };
+
+  const modalBodyStyle: React.CSSProperties = {
+    flex: 1,
+    minHeight: 0,
+    overflowY: "auto",
   };
 
   const buttonStyle: React.CSSProperties = {
@@ -336,20 +449,36 @@ export function VersionsTab() {
 
   return (
     <div style={containerStyle}>
-      <div style={headerStyle}>
-        <h1 style={titleStyle}>版本与变更提案</h1>
-        <input
-          type="text"
-          placeholder="本体 URI"
-          value={ontologyUri}
-          onChange={(e) => setOntologyUri(e.target.value)}
-          style={{ ...inputStyle, width: "300px", marginBottom: 0 }}
-        />
-      </div>
+      <section style={heroStyle}>
+        <h2 style={heroTitleStyle}>
+          <Layers size={15} color="#1f7a4d" />
+          版本与变更提案
+        </h2>
+        <p style={heroTextStyle}>
+          查看本体版本历史与变更提案:对比任意两版的差异,批准或拒绝待定的变更。
+        </p>
+      </section>
 
       {error ? <div style={errorStyle}>{error}</div> : null}
 
-      <div style={sectionStyle}>
+      <div style={contentCardStyle}>
+        <div style={toolbarRowStyle}>
+          <select
+            value={ontologyUri}
+            onChange={(e) => setOntologyUri(e.target.value)}
+            style={{ ...inputStyle, width: "320px", marginBottom: 0 }}
+            aria-label="选择本体"
+          >
+            <option value="">选择本体…</option>
+            {registry.map((entry) => (
+              <option key={entry.uri} value={entry.uri}>
+                {entry.name}{entry.enabled === false ? "(已禁用)" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+
+      <div style={versionSectionStyle}>
         <h2 style={sectionTitleStyle}>
           <Layers size={16} />
           版本历史
@@ -385,12 +514,12 @@ export function VersionsTab() {
         </div>
       </div>
 
-      <div style={sectionStyle}>
+      <div style={proposalSectionStyle}>
         <h2 style={sectionTitleStyle}>
           <GitMerge size={16} />
           变更提案
         </h2>
-        <div style={listStyle}>
+        <div style={{ ...listStyle, flex: 1 }}>
           {proposals.length === 0 ? (
             <div style={{ color: "rgba(0, 0, 0, 0.6)", fontSize: "13px" }}>未找到提案</div>
           ) : (
@@ -438,16 +567,18 @@ export function VersionsTab() {
           )}
         </div>
       </div>
+      </div>
 
       {showProposalModal && selectedProposal && (
         <div style={modalOverlayStyle} onClick={() => setShowProposalModal(false)}>
           <div style={modalStyle} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "16px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "16px", flexShrink: 0 }}>
               <h3 style={{ margin: 0, color: "rgba(0, 0, 0, 0.9)", fontSize: "16px" }}>提案详情</h3>
               <button onClick={() => setShowProposalModal(false)} style={{ background: "none", border: "none", color: "rgba(0, 0, 0, 0.6)", cursor: "pointer" }}>
                 <X size={18} />
               </button>
             </div>
+            <div style={modalBodyStyle}>
             <div style={{ marginBottom: "12px" }}>
               <label style={{ display: "block", color: "rgba(0, 0, 0, 0.6)", fontSize: "12px", marginBottom: "4px" }}>
                 摘要
@@ -491,6 +622,25 @@ export function VersionsTab() {
                   </div>
                 ))}
               </div>
+              <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
+                <input
+                  value={commentAuthor}
+                  onChange={(e) => setCommentAuthor(e.target.value)}
+                  placeholder="署名(可留空)"
+                  style={{ ...inputStyle, width: "140px", flexShrink: 0, marginBottom: 0 }}
+                />
+                <input
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  placeholder="写下评论…"
+                  style={{ ...inputStyle, flex: 1, marginBottom: 0 }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && commentText.trim()) void submitComment(); }}
+                />
+                <button style={buttonStyle} disabled={commentSaving || !commentText.trim()} onClick={() => void submitComment()}>
+                  提交
+                </button>
+              </div>
+            </div>
             </div>
           </div>
         </div>

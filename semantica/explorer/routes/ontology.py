@@ -1421,6 +1421,11 @@ async def list_registry(
         scheme_uri = node.get("properties", {}).get("scheme_uri") or node.get("properties", {}).get("uri")
 
         if etype == "ontology" or etype == "scheme":
+            # K11-D1 去重: 桥接方案节点(skos-scheme:{uri})并入其本体 URI 条目,
+            # 避免注册表出现同一本体的重复卡片
+            if str(nid).startswith("skos-scheme:"):
+                nid = str(nid)[len("skos-scheme:"):]
+                ntype = "ontology"
             if nid and nid not in registry:
                 implicit[nid] = node
         elif scheme_uri:
@@ -1430,6 +1435,36 @@ async def list_registry(
                 concept_counts[scheme_uri] = concept_counts.get(scheme_uri, 0) + 1
             elif etype == "property":
                 prop_counts[scheme_uri] = prop_counts.get(scheme_uri, 0) + 1
+        elif nid:
+            # K3-3.2: scheme_uri 缺失时按 id 前缀归属——publish 与按域创建的词条
+            # id 形如 {ontology_uri}/{name},此前仅认 properties.scheme_uri 导致
+            # 这类词条永远不计入注册表统计(恒显 0)
+            owner = next(
+                (u for u in registry
+                 if u and (nid == u or nid.startswith(u + "/") or nid.startswith(u + "#"))),
+                None,
+            )
+            if owner:
+                if etype == "class":
+                    class_counts[owner] = class_counts.get(owner, 0) + 1
+                elif etype == "concept":
+                    concept_counts[owner] = concept_counts.get(owner, 0) + 1
+                elif etype == "property":
+                    prop_counts[owner] = prop_counts.get(owner, 0) + 1
+
+    # K11-D1: SKOS 桥接概念按 inScheme 边归属计数(此类概念无 scheme_uri 属性、
+    # id 为 skos-scheme:…::concept/… 不命中前缀归属 → 此前注册表 concept_count 恒 0,
+    # OntologyManager 的 SKOS 过滤器据此把全部条目隐藏)
+    all_edges_reg, _ = await asyncio.to_thread(session.get_edges, skip=0, limit=1_000_000)
+    for e in all_edges_reg:
+        if e.get("type") == "skos:inScheme":
+            scheme_uri = e.get("target")
+            # 方案节点 id 归一回注册表本体 URI(skos-scheme:{uri} → uri)
+            if scheme_uri and str(scheme_uri).startswith("skos-scheme:"):
+                scheme_uri = str(scheme_uri)[len("skos-scheme:"):]
+            if scheme_uri:
+                concept_counts[scheme_uri] = concept_counts.get(scheme_uri, 0) + 1
+
 
     result: List[OntologyEntry] = []
 
@@ -1847,13 +1882,20 @@ async def create_ontology(
 
 @router.get("/search", response_model=List[OntologySearchResult])
 async def search_entities(
-    q: str = Query(..., min_length=1),
+    q: Optional[str] = Query(None),
     entity_type: Optional[str] = Query(None),
     limit: int = Query(default=50, ge=1, le=200),
     session: GraphSession = Depends(get_session),
 ):
-    # Use the session's indexed search; over-fetch to allow post-filtering by entity type
-    raw_hits = await asyncio.to_thread(session.search, q, limit * 6)
+    # Use the session's indexed search; over-fetch to allow post-filtering by entity type.
+    # q 缺省时列全部可搜索词条(约束模具等需要默认属性清单,不强制关键词)。
+    if q:
+        raw_hits = await asyncio.to_thread(session.search, q, limit * 6)
+    else:
+        nodes, _total = await asyncio.to_thread(
+            session.get_nodes, None, None, 0, limit * 6
+        )
+        raw_hits = [{"node": node} for node in nodes]
     results: List[OntologySearchResult] = []
 
     for hit in raw_hits:
@@ -2054,37 +2096,9 @@ async def get_entity_detail(
 
 @router.get("/skos/schemes", response_model=List[SKOSScheme])
 async def list_skos_schemes(session: GraphSession = Depends(get_session)):
-    """List SKOS concept schemes using OntologyEngine.list_vocabularies()."""
+    """K11-D1: 图上直算(原 OntologyEngine 主路径在 explorer 无 store 恒抛异常走
+    fallback,每次请求白付一次 engine 构造代价;现直接读图+注册表取名)。"""
     try:
-        from ...ontology import OntologyEngine
-        
-        # Initialize OntologyEngine with session's graph store
-        engine_config = {"store": session.graph.store if hasattr(session.graph, "store") else None}
-        engine = OntologyEngine(**engine_config)
-        
-        # Use OntologyEngine.list_vocabularies
-        vocabularies = await asyncio.to_thread(engine.list_vocabularies)
-        
-        # Count concepts per scheme
-        all_nodes, _ = await asyncio.to_thread(session.get_nodes, skip=0, limit=999_999)
-        concept_counts: Dict[str, int] = {}
-        for node in all_nodes:
-            scheme_uri = node.get("properties", {}).get("scheme_uri")
-            if scheme_uri and node.get("type") in _CONCEPT_TYPES:
-                concept_counts[scheme_uri] = concept_counts.get(scheme_uri, 0) + 1
-        
-        return [
-            SKOSScheme(
-                uri=vocab["uri"],
-                title=vocab["label"] or vocab["uri"].rsplit("/", 1)[-1].rsplit("#", 1)[-1],
-                description=None,
-                concept_count=concept_counts.get(vocab["uri"], 0),
-            )
-            for vocab in vocabularies
-        ]
-    except Exception as exc:
-        logger.warning(f"OntologyEngine.list_vocabularies failed, falling back to session: {exc}")
-        # Fallback to session-based implementation
         nodes, _ = await asyncio.to_thread(
             session.get_nodes, node_type="skos:ConceptScheme", skip=0, limit=999_999
         )
@@ -2107,7 +2121,11 @@ async def list_skos_schemes(session: GraphSession = Depends(get_session)):
                 concept_count=concept_counts.get(nid, 0),
             ))
         return result
-
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning(f"SKOS schemes listing failed: {exc}")
+        return []
 
 @router.post("/skos/search", response_model=List[OntologySearchResult])
 async def search_skos_concepts(
@@ -2183,6 +2201,7 @@ async def search_skos_concepts(
 @router.get("/skos/concept/{concept_uri:path}", response_model=SKOSConceptDetail)
 async def get_skos_concept(
     concept_uri: str,
+    request: Request,
     session: GraphSession = Depends(get_session),
 ):
     """Get SKOS concept detail using OntologyEngine.list_concepts() and search_concepts()."""
@@ -2247,6 +2266,18 @@ async def get_skos_concept(
             candidates = collect_out("skos:inScheme") or collect_out("skos:topConceptOf")
             scheme_uri = candidates[0] if candidates else None
 
+        # K11-D6: 对齐存储(sidecar 持久化)并入 match 字段——对齐与图边两套数据源合一读
+        align_map = {"skos:exactMatch": [], "skos:closeMatch": [], "skos:broadMatch": [], "skos:narrowMatch": []}
+        try:
+            for al in _get_alignment_store(request).values():
+                # 存储值可能是 dict 或 pydantic 模型对象,两种形态都兼容
+                src = al.get("source_uri") if isinstance(al, dict) else getattr(al, "source_uri", None)
+                rel = al.get("relation") if isinstance(al, dict) else getattr(al, "relation", None)
+                tgt = al.get("target_uri") if isinstance(al, dict) else getattr(al, "target_uri", None)
+                if str(src) == concept_uri:
+                    align_map.setdefault(str(rel or ""), []).append(str(tgt or ""))
+        except Exception:
+            pass
         return SKOSConceptDetail(
             uri=concept_uri,
             pref_label=pref_label,
@@ -2255,13 +2286,14 @@ async def get_skos_concept(
             definition=props.get("definition") or props.get("skos:definition"),
             scope_note=props.get("skos:scopeNote"),
             editorial_note=props.get("skos:editorialNote"),
-            broader=collect_out("skos:broader") + collect_in("skos:narrower"),
-            narrower=collect_out("skos:narrower") + collect_in("skos:broader"),
-            related=collect_out("skos:related"),
-            exact_match=collect_out("skos:exactMatch"),
-            close_match=collect_out("skos:closeMatch"),
-            broad_match=collect_out("skos:broadMatch"),
-            narrow_match=collect_out("skos:narrowMatch"),
+            # K11-D4: 同义双边(broader+narrower 互存)去重,保序
+            broader=list(dict.fromkeys(collect_out("skos:broader") + collect_in("skos:narrower"))),
+            narrower=list(dict.fromkeys(collect_out("skos:narrower") + collect_in("skos:broader"))),
+            related=list(dict.fromkeys(collect_out("skos:related"))),
+            exact_match=list(dict.fromkeys(collect_out("skos:exactMatch") + align_map.get("skos:exactMatch", []))),
+            close_match=list(dict.fromkeys(collect_out("skos:closeMatch") + align_map.get("skos:closeMatch", []))),
+            broad_match=list(dict.fromkeys(collect_out("skos:broadMatch") + align_map.get("skos:broadMatch", []))),
+            narrow_match=list(dict.fromkeys(collect_out("skos:narrowMatch") + align_map.get("skos:narrowMatch", []))),
             scheme_uri=scheme_uri,
         )
     except HTTPException:
@@ -2296,6 +2328,22 @@ async def get_skos_concept(
             candidates = collect_out("skos:inScheme") or collect_out("skos:topConceptOf")
             scheme_uri = candidates[0] if candidates else None
 
+        # K11-D4: 同义双边去重(保序)
+        broader_f = list(dict.fromkeys(collect_out("skos:broader") + collect_in("skos:narrower")))
+        narrower_f = list(dict.fromkeys(collect_out("skos:narrower") + collect_in("skos:broader")))
+        # K11-D6 读侧闭环: 对齐存储(sidecar)并入 match 字段(fallback 路径同享)
+        align_map = {"skos:exactMatch": [], "skos:closeMatch": [], "skos:broadMatch": [], "skos:narrowMatch": []}
+        try:
+            for al in _get_alignment_store(request).values():
+                # 存储值可能是 dict 或 pydantic 模型对象,两种形态都兼容
+                src = al.get("source_uri") if isinstance(al, dict) else getattr(al, "source_uri", None)
+                rel = al.get("relation") if isinstance(al, dict) else getattr(al, "relation", None)
+                tgt = al.get("target_uri") if isinstance(al, dict) else getattr(al, "target_uri", None)
+                if str(src) == concept_uri:
+                    align_map.setdefault(str(rel or ""), []).append(str(tgt or ""))
+        except Exception:
+            pass
+
         return SKOSConceptDetail(
             uri=concept_uri,
             pref_label=pref_label,
@@ -2304,13 +2352,13 @@ async def get_skos_concept(
             definition=props.get("definition") or props.get("skos:definition"),
             scope_note=props.get("skos:scopeNote"),
             editorial_note=props.get("skos:editorialNote"),
-            broader=collect_out("skos:broader") + collect_in("skos:narrower"),
-            narrower=collect_out("skos:narrower") + collect_in("skos:broader"),
-            related=collect_out("skos:related"),
-            exact_match=collect_out("skos:exactMatch"),
-            close_match=collect_out("skos:closeMatch"),
-            broad_match=collect_out("skos:broadMatch"),
-            narrow_match=collect_out("skos:narrowMatch"),
+            broader=broader_f,
+            narrower=narrower_f,
+            related=list(dict.fromkeys(collect_out("skos:related"))),
+            exact_match=list(dict.fromkeys(collect_out("skos:exactMatch") + align_map.get("skos:exactMatch", []))),
+            close_match=list(dict.fromkeys(collect_out("skos:closeMatch") + align_map.get("skos:closeMatch", []))),
+            broad_match=list(dict.fromkeys(collect_out("skos:broadMatch") + align_map.get("skos:broadMatch", []))),
+            narrow_match=list(dict.fromkeys(collect_out("skos:narrowMatch") + align_map.get("skos:narrowMatch", []))),
             scheme_uri=scheme_uri,
         )
 
@@ -2374,10 +2422,9 @@ async def upsert_alignment(
         updated_at=now,
     )
     store[alignment_id] = alignment
-    # OntologyEngine.create_alignment() requires a TripletStore (e.g. FalkorDB) which is
-    # not configured in the explorer deployment. Alignments are intentionally stored only
-    # in request.app.state (session memory). The ephemeral-storage banner in the UI
-    # communicates this limitation to users.
+    # K11-D6 注记修正:对齐持久化到本体 sidecar(persistence.py,随图谱文件保存,
+    # 启动时回灌)——app.state 仅作运行期缓存。重启后自动还原(UI banner 描述正确)。
+    # 注意:对齐不落图边,skos/concept 详情读侧已并入对齐存储(K11-D6 读侧闭环)。
     return alignment
 
 
@@ -2705,6 +2752,29 @@ async def _fetch_analysis_graph(
     return nodes, edges
 
 
+def _escape_turtle_string_literals(turtle: str) -> str:
+    """对 Turtle 文档中双引号字符串字面量内的反斜杠与控制符做合法转义。
+    逐字符状态机:仅处理 "..." 字面量区;修复引擎对正则/中文描述的
+    非 Turtle 兼容转义(K11-D5)。"""
+    out: list = []
+    in_string = False
+    for ch in turtle:
+        if ch == '"':
+            in_string = not in_string
+            out.append(ch)
+        elif in_string and ch == "\\":
+            out.append("\\\\")
+        elif in_string and ch == "\n":
+            out.append("\\n")
+        elif in_string and ch == "\r":
+            out.append("\\r")
+        elif in_string and ch == "\t":
+            out.append("\\t")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 async def _generated_shacl_for_uri(
     request: Request,
     session: GraphSession,
@@ -2737,6 +2807,22 @@ async def _generated_shacl_for_uri(
     except Exception as exc:
         logger.debug("OntologyEngine.to_shacl unavailable; using basic generator: %s", exc)
         shacl_turtle = _basic_shacl_turtle(uri, entry.name, entities)
+
+    # K11-D5: 引擎产物可能含 Turtle 非法转义(字面量中原始反斜杠,如正则
+    # `E\d{3}`、控制符)——rdflib 试解析,失败做字面量转义修复,仍败回退基础生成器
+    if shacl_turtle:
+        try:
+            import rdflib
+            rdflib.Graph().parse(data=shacl_turtle, format="turtle")
+        except Exception:
+            fixed = _escape_turtle_string_literals(shacl_turtle)
+            try:
+                import rdflib
+                rdflib.Graph().parse(data=fixed, format="turtle")
+                shacl_turtle = fixed
+            except Exception:
+                logger.warning("SHACL turtle unparseable even after escaping; falling back to basic generator")
+                shacl_turtle = _basic_shacl_turtle(uri, entry.name, entities)
 
     return shacl_turtle, _summarize_shapes(shacl_turtle)
 
@@ -3127,10 +3213,17 @@ async def remove_ontology(ontology_uri: str, request: Request):
 
 
 @router.patch("/{ontology_uri:path}/toggle", response_model=ToggleResponse)
-async def toggle_ontology(ontology_uri: str, request: Request):
+async def toggle_ontology(ontology_uri: str, request: Request, session: GraphSession = Depends(get_session)):
     registry = _get_registry(request)
     if ontology_uri not in registry:
-        raise HTTPException(status_code=404, detail="Ontology not found in registry.")
+        # K11-D9: 隐式发现条目(list_registry 自动发现的本体/方案)物化后再切换
+        # ——此前直接 404,隐式条目永远无法禁用
+        entries = await list_registry(request=request, q=None, status=None, format=None, session=session)
+        found = next((e for e in entries if e.uri == ontology_uri), None)
+        if found is None:
+            raise HTTPException(status_code=404, detail="Ontology not found in registry.")
+        registry[ontology_uri] = found.model_copy(update={"enabled": False})
+        return ToggleResponse(uri=ontology_uri, enabled=False)
     entry = registry[ontology_uri]
     entry.enabled = not entry.enabled
     return ToggleResponse(uri=ontology_uri, enabled=entry.enabled)
@@ -3249,6 +3342,15 @@ async def submit_proposal(
 
     if body.draft_id not in drafts:
         raise HTTPException(status_code=404, detail="Draft not found.")
+
+    # P2 governance guard: 一个本体同时只允许一个未决提案,防止反复保存堆积
+    for existing in proposals.values():
+        if existing.ontology_uri == body.ontology_uri and existing.state == "proposed":
+            raise HTTPException(status_code=409, detail={
+                "error": "open_proposal_exists",
+                "proposal_id": existing.proposal_id,
+                "summary": existing.summary,
+            })
 
     draft = drafts[body.draft_id]
     proposal_id = f"prop_{uuid.uuid4().hex[:12]}"
@@ -3496,10 +3598,29 @@ async def publish_proposal(
         )
         
         logger.info(f"Created version {version_str} for ontology {proposal.ontology_uri}")
-        
+
     except Exception as exc:
         logger.warning(f"VersionManager.create_version failed: {exc}")
         raise HTTPException(status_code=500, detail=f"Version creation failed: {exc}") from exc
+
+    # P2 hybrid: checksummed immutable snapshot via OntologyVersionManager
+    # (SQLite, next to the graph file). Best effort — publish still succeeds
+    # if the snapshot store is unavailable; restore_versions_from_db() rebuilds
+    # the versions list from it at startup.
+    try:
+        from .persistence import save_published_version_snapshot
+        save_published_version_snapshot(
+            session,
+            proposal.ontology_uri,
+            version_str,
+            summary=proposal.summary,
+            structure={
+                "classes": list(draft.diff.added_classes),
+                "properties": list(draft.diff.added_properties),
+            },
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("published-version snapshot failed", exc_info=True)
 
     # Apply additions only after version creation succeeds so failed publishes do not
     # leave a partially mutated live graph.
@@ -3682,39 +3803,6 @@ async def compare_versions(
 # Alignment endpoints using OntologyEngine
 # ---------------------------------------------------------------------------
 
-@router.post("/alignments", response_model=AlignmentResponse)
-async def create_alignment(
-    body: AlignmentRequest,
-    request: Request,
-    session: GraphSession = Depends(get_session),
-):
-    """Create an alignment between two ontology entities using OntologyEngine.create_alignment."""
-    response = AlignmentResponse(
-        source=body.source_uri,
-        predicate=body.predicate,
-        target=body.target_uri,
-    )
-    try:
-        from ...ontology import OntologyEngine
-        
-        # Initialize OntologyEngine with session's graph store
-        engine_config = {"store": session.graph.store if hasattr(session.graph, "store") else None}
-        engine = OntologyEngine(**engine_config)
-        
-        # Use OntologyEngine.create_alignment
-        await asyncio.to_thread(
-            engine.create_alignment,
-            body.source_uri,
-            body.target_uri,
-            body.predicate
-        )
-    except Exception as exc:
-        logger.info("OntologyEngine alignment store unavailable; using route-level store: %s", exc)
-
-    alignment_store = _get_alignment_store(request)
-    alignment_store[_alignment_key(response.source, response.predicate, response.target)] = response
-    return response
-
 
 @router.get("/alignments/{entity_uri:path}", response_model=List[AlignmentResponse])
 async def get_alignments(
@@ -3753,39 +3841,7 @@ async def get_alignments(
         return route_alignments
 
 
-@router.get("/alignments", response_model=List[AlignmentResponse])
-async def list_alignments(
-    request: Request,
-    ontology_uri: Optional[str] = Query(None),
-    session: GraphSession = Depends(get_session),
-):
-    """List all alignments, optionally filtered by ontology URI using OntologyEngine.list_alignments."""
-    route_alignments = list(_get_alignment_store(request).values())
-    if ontology_uri:
-        route_alignments = [
-            alignment for alignment in route_alignments
-            if ontology_uri in alignment.source or ontology_uri in alignment.target
-        ]
-    try:
-        from ...ontology import OntologyEngine
-        
-        # Initialize OntologyEngine with session's graph store
-        engine_config = {"store": session.graph.store if hasattr(session.graph, "store") else None}
-        engine = OntologyEngine(**engine_config)
-        
-        # Use OntologyEngine.list_alignments
-        alignments = await asyncio.to_thread(engine.list_alignments, ontology_uri=ontology_uri)
-        
-        engine_alignments = [
-            alignment
-            for alignment in (_coerce_alignment(align) for align in alignments)
-            if alignment is not None
-        ]
-        merged = {
-            _alignment_key(alignment.source, alignment.predicate, alignment.target): alignment
-            for alignment in route_alignments + engine_alignments
-        }
-        return list(merged.values())
-    except Exception as exc:
-        logger.info("OntologyEngine alignment listing unavailable; using route-level store: %s", exc)
-        return route_alignments
+# NOTE: duplicate GET/POST /alignments registrations that previously shadowed
+# the functional handlers above (ontology.py:3685/3756, unreachable dead code,
+# see docs/migration-mapping-v3 G1) were removed in P2.
+

@@ -61,7 +61,14 @@ async function parseResponse<T>(response: Response): Promise<T> {
 }
 
 export async function loadOntologyRegistry(): Promise<OntologyEntry[]> {
-  return parseResponse<OntologyEntry[]>(await fetch("/api/ontology/registry"));
+  const entries = await parseResponse<OntologyEntry[]>(await fetch("/api/ontology/registry"));
+  // 数据同步修正:禁用/空壳本体排到末尾——编辑器/健康度/SHACL 默认取 entries[0],
+  // 此前会落在 LiveP3 这类已禁用空壳上(空图 404 / 健康度虚低)
+  // Array.isArray 兜底:接口瞬时失败时 parseResponse 可能返回非数组,spread 会抛 "entries is not iterable"
+  if (!Array.isArray(entries)) return [];
+  return [...entries].sort(
+    (a, b) => Number(b.enabled === true) - Number(a.enabled === true),
+  );
 }
 
 export async function loadOntologyGraph(uri: string, signal?: AbortSignal): Promise<OntologyGraphResponse> {

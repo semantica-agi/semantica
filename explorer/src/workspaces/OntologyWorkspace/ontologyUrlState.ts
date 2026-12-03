@@ -92,3 +92,56 @@ export function writeEntitySelection(entityUri: string): void {
 export function clearEntitySelection(): void {
   updateSearch(removeEntitySelection);
 }
+
+// ── F2 跨层聚焦参数:元层种类卡片→类型层(focusKind)、类型层词条→实例层(focusType)。
+// 与 ontologyTab/ontologyEntity 同归本文件单点所有,其他文件不得字面拼写参数名。
+const FOCUS_KIND_PARAM = "focusKind";
+const FOCUS_TYPE_PARAM = "focusType";
+
+export interface FocusState {
+  focusKind?: string;
+  focusType?: string;
+}
+
+export function parseFocusState(search: string): FocusState {
+  const params = new URLSearchParams(search);
+  const state: FocusState = {};
+  const kind = params.get(FOCUS_KIND_PARAM);
+  const type = params.get(FOCUS_TYPE_PARAM);
+  if (kind !== null) state.focusKind = kind;
+  if (type !== null) state.focusType = type;
+  return state;
+}
+
+// 两参数互斥:后写优先,写一个清另一个(同屏只会存在一个聚焦方向)。
+export function applyFocusKind(search: string, kind: string): string {
+  const params = new URLSearchParams(search);
+  params.set(FOCUS_KIND_PARAM, kind);
+  params.delete(FOCUS_TYPE_PARAM);
+  return `?${params.toString()}`;
+}
+
+export function applyFocusType(search: string, typeUri: string): string {
+  const params = new URLSearchParams(search);
+  params.set(FOCUS_TYPE_PARAM, typeUri);
+  params.delete(FOCUS_KIND_PARAM);
+  return `?${params.toString()}`;
+}
+
+export function consumeFocus(search: string, key: "focusKind" | "focusType"): string {
+  const params = new URLSearchParams(search);
+  params.delete(key);
+  return `?${params.toString()}`;
+}
+
+export function writeFocusKind(kind: string): void {
+  updateSearch((search) => applyFocusKind(search, kind));
+}
+
+export function writeFocusType(typeUri: string): void {
+  updateSearch((search) => applyFocusType(search, typeUri));
+}
+
+export function consumeFocusParam(key: "focusKind" | "focusType"): void {
+  updateSearch((search) => consumeFocus(search, key));
+}

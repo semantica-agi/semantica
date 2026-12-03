@@ -6,18 +6,20 @@
  * - Shows the concept hierarchy tree for the active scheme
  * - Includes the import dropzone
  */
-import { useState } from 'react';
-import { useVocabularies, useConceptHierarchy } from './queries';
+import { useEffect, useState } from 'react';
+import { useVocabularies, useConceptHierarchy, useImportFromOntology } from './queries';
 import { ConceptTree } from './ConceptTree';
 import { ImportDropzone } from './ImportDropzone';
 import type { ConceptNode, VocabularyScheme } from './types';
 
 interface SidebarProps {
+  selectedConcept: ConceptNode | null;
   onSelectConcept: (concept: ConceptNode) => void;
 }
 
-export function Sidebar({ onSelectConcept }: SidebarProps) {
+export function Sidebar({ selectedConcept, onSelectConcept }: SidebarProps) {
   const { data: schemes = [], isLoading: schemesLoading } = useVocabularies();
+  const importFromOntology = useImportFromOntology();
   const [activeScheme, setActiveScheme] = useState<string | undefined>();
 
   // Auto-select first scheme
@@ -28,6 +30,13 @@ export function Sidebar({ onSelectConcept }: SidebarProps) {
     isLoading: treeLoading,
   } = useConceptHierarchy(selectedSchemeUri);
 
+  // Default-select the first concept so the detail panel is never empty.
+  useEffect(() => {
+    if (!treeLoading && hierarchy.length > 0 && !selectedConcept) {
+      onSelectConcept(hierarchy[0]);
+    }
+  }, [treeLoading, hierarchy, selectedConcept, onSelectConcept]);
+
   return (
     <div style={{
       width: 340, display: 'flex', flexDirection: 'column',
@@ -36,17 +45,26 @@ export function Sidebar({ onSelectConcept }: SidebarProps) {
     }}>
       {/* Header */}
       <div style={{
-        padding: '20px 20px 16px',
+        padding: '16px 20px 14px',
         borderBottom: '1px solid rgba(0, 82, 217,0.15)',
       }}>
-        <h2 style={{ fontSize: 18, color: 'rgba(0, 0, 0, 0.85)', margin: '0 0 4px 0', fontWeight: 600 }}>
-          本体与词汇表
-        </h2>
-        <p style={{ color: 'rgba(0, 0, 0, 0.6)', fontSize: 13, margin: 0 }}>
-          {schemes.length
-            ? `${schemes.length} 个词汇表方案`
-            : '未加载词汇表'}
-        </p>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <h2 style={{
+            fontSize: 15, color: 'rgba(0, 0, 0, 0.9)', margin: 0,
+            fontWeight: 700, letterSpacing: '-0.01em',
+          }}>
+            本体与词汇表
+          </h2>
+          {schemes.length > 0 && (
+            <span style={{
+              background: 'rgba(0, 82, 217, 0.08)', color: '#0052d9',
+              fontSize: 11, fontWeight: 600, padding: '2px 9px', borderRadius: 999,
+              whiteSpace: 'nowrap',
+            }}>
+              {schemes.length} 方案
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Scheme selector */}
@@ -54,8 +72,21 @@ export function Sidebar({ onSelectConcept }: SidebarProps) {
         {schemesLoading ? (
           <div style={{ color: 'rgba(0, 0, 0, 0.6)', fontSize: 13 }}>正在加载方案…</div>
         ) : schemes.length === 0 ? (
-          <div style={{ color: 'rgba(0, 0, 0, 0.26)', fontSize: 13, fontStyle: 'italic' }}>
-            未找到方案。请在下方导入 .ttl 或 .rdf 文件。
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ color: 'rgba(0, 0, 0, 0.26)', fontSize: 13, fontStyle: 'italic' }}>
+              未找到方案。可导入 .ttl/.rdf,或一键导入本地图谱:
+            </div>
+            <button
+              disabled={importFromOntology.isPending}
+              onClick={() => importFromOntology.mutate()}
+              style={{
+                padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12,
+                border: '1px solid rgba(0, 82, 217,0.3)', background: 'rgba(0, 82, 217,0.08)',
+                color: '#0052d9', fontWeight: 600,
+              }}
+            >
+              {importFromOntology.isPending ? '导入中…' : '⟳ 导入本地图谱为词汇表'}
+            </button>
           </div>
         ) : (
           <select
@@ -94,8 +125,12 @@ export function Sidebar({ onSelectConcept }: SidebarProps) {
               : '请选择一个方案以浏览概念。'}
           </div>
         ) : (
-          <div style={{ flex: 1, overflow: 'hidden' }}>
-            <ConceptTree data={hierarchy} onSelectConcept={onSelectConcept} />
+          <div style={{ flex: 1, overflow: 'hidden', margin: '8px 12px' }}>
+            <ConceptTree
+              data={hierarchy}
+              selection={selectedConcept?.uri}
+              onSelectConcept={onSelectConcept}
+            />
           </div>
         )}
       </div>

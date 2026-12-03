@@ -31,8 +31,8 @@ const THEME_CSS = `
 export function LineageDiagram() {
   const [nodes, setNodes] = useState<any[]>([]);
   const [edges, setEdges] = useState<any[]>([]);
-  const [searchId, setSearchId] = useState("");
-  const [activeId, setActiveId] = useState("");
+  const [searchId, setSearchId] = useState("L001");
+  const [activeId, setActiveId] = useState("L001");
   const [error, setError] = useState("");
 
   const downloadReport = async (format: "json" | "markdown") => {

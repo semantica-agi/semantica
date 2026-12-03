@@ -74,14 +74,14 @@ export function HealthTab({ onFixInEditor }: HealthTabProps) {
   return (
     <div style={pageStyle}>
       <section style={heroStyle}>
-        <div>
-          <div style={kickerStyle}><HeartPulse size={14} /> 本体健康度</div>
-          <h2 style={titleStyle}>质量与治理信号</h2>
-          <p style={textStyle}>
-            为所选本体评估完整性、一致性、SHACL 就绪度、对齐覆盖率
-            与文档质量。
-          </p>
-        </div>
+        <h2 style={titleStyle}>
+          <HeartPulse size={15} color="#1f7a4d" />
+          质量与治理信号
+        </h2>
+        <p style={textStyle}>
+          为所选本体评估完整性、一致性、SHACL 就绪度、对齐覆盖率
+          与文档质量。
+        </p>
         <div style={selectorShellStyle}>
           <label style={labelStyle}>本体</label>
           <select style={inputStyle} value={selectedUri} onChange={(event) => setSelectedUri(event.target.value)}>
@@ -96,7 +96,7 @@ export function HealthTab({ onFixInEditor }: HealthTabProps) {
         <div style={loadingStyle}><Loader2 size={18} className="ws-spin" /> 正在计算健康度看板...</div>
       ) : health ? (
         <>
-          <section style={{ ...scoreGridStyle, gridTemplateColumns: `220px repeat(${health.dimensions.length}, minmax(180px, 1fr))` }}>
+          <section style={scoreGridStyle}>
             <div style={scoreCardStyle}>
               <span style={scoreValueStyle}>{Math.round(health.total_score)}</span>
               <span style={mutedStyle}>总体健康度得分</span>
@@ -185,18 +185,17 @@ function severityDotStyle(severity: string): CSSProperties {
 }
 
 const pageStyle: CSSProperties = { height: "100%", overflow: "auto", padding: 22, display: "flex", flexDirection: "column", gap: 16 };
-const heroStyle: CSSProperties = { display: "flex", justifyContent: "space-between", gap: 18, padding: 22, border: "1px solid rgba(54, 110, 244,0.12)", borderRadius: 22, background: "linear-gradient(135deg, rgba(255, 255, 255,0.94), rgba(255, 255, 255,0.9))" };
-const kickerStyle: CSSProperties = { display: "inline-flex", gap: 8, alignItems: "center", color: "#1f7a4d", fontSize: 11, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase" };
-const titleStyle: CSSProperties = { margin: "8px 0", color: "rgba(0, 0, 0, 0.9)", fontSize: 26, letterSpacing: "-0.04em" };
-const textStyle: CSSProperties = { margin: 0, color: "rgba(0, 0, 0, 0.6)", lineHeight: 1.6, maxWidth: 620 };
-const selectorShellStyle: CSSProperties = { minWidth: 320 };
-const labelStyle: CSSProperties = { display: "block", color: "rgba(0, 0, 0, 0.6)", fontSize: 11, fontWeight: 800, margin: "0 0 6px", textTransform: "uppercase", letterSpacing: "0.08em" };
+const heroStyle: CSSProperties = { display: "flex", alignItems: "baseline", gap: 12, padding: "12px 18px", border: "1px solid rgba(54, 110, 244,0.12)", borderRadius: 16, background: "linear-gradient(135deg, rgba(255, 255, 255,0.94), rgba(255, 255, 255,0.9))", flexWrap: "wrap" };
+const titleStyle: CSSProperties = { margin: 0, display: "inline-flex", alignItems: "center", gap: 7, color: "rgba(0, 0, 0, 0.9)", fontSize: 17, letterSpacing: "-0.02em", whiteSpace: "nowrap" };
+const textStyle: CSSProperties = { margin: 0, color: "rgba(0, 0, 0, 0.6)", lineHeight: 1.5, fontSize: 12.5 };
+const selectorShellStyle: CSSProperties = { minWidth: 320, display: "flex", alignItems: "center", gap: 10, marginLeft: "auto" };
+const labelStyle: CSSProperties = { color: "rgba(0, 0, 0, 0.6)", fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.08em", whiteSpace: "nowrap" };
 const inputStyle: CSSProperties = { width: "100%", boxSizing: "border-box", border: "1px solid rgba(54, 110, 244,0.14)", borderRadius: 12, padding: "10px 12px", background: "rgba(255, 255, 255,0.8)", color: "rgba(0, 0, 0, 0.9)" };
-const scoreGridStyle: CSSProperties = { display: "grid", gridTemplateColumns: "220px repeat(5, minmax(180px, 1fr))", gap: 12 };
+const scoreGridStyle: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 };
 const scoreCardStyle: CSSProperties = { padding: 18, borderRadius: 20, background: "rgba(255, 255, 255,0.88)", border: "1px solid rgba(0, 82, 217,0.2)", display: "flex", flexDirection: "column", gap: 10 };
 const scoreValueStyle: CSSProperties = { color: "#1f7a4d", fontSize: 52, lineHeight: 1, fontWeight: 950, letterSpacing: "-0.06em" };
 const dimensionCardStyle: CSSProperties = { padding: 16, borderRadius: 18, background: "rgba(255, 255, 255,0.78)", border: "1px solid rgba(54, 110, 244,0.12)" };
-const dimensionHeadStyle: CSSProperties = { display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 12 };
+const dimensionHeadStyle: CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 8, marginBottom: 12 };
 const barTrackStyle: CSSProperties = { height: 8, borderRadius: 999, background: "rgba(0, 0, 0, 0.06)", overflow: "hidden" };
 const barFillStyle: CSSProperties = { height: "100%", borderRadius: 999 };
 const dimensionFootStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 6, color: "rgba(0, 0, 0, 0.6)", fontSize: 12, marginTop: 10 };

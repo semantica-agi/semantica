@@ -1,4 +1,4 @@
-﻿"""
+"""
 Decision routes using ContextGraph-native fallbacks.
 """
 
@@ -35,21 +35,31 @@ async def list_decisions(
     limit: int = Query(50, ge=1, le=500),
     session: GraphSession = Depends(get_session),
 ):
-    nodes, _ = await asyncio.to_thread(
-        session.get_nodes,
-        node_type="decision",
-        skip=0,
-        limit=999_999,
-    )
-
     if category:
+        # category 过滤无法下推到分页层 —— 全量拉取后内存过滤
+        nodes, _ = await asyncio.to_thread(
+            session.get_nodes,
+            node_type="decision",
+            skip=0,
+            limit=999_999,
+        )
         nodes = [
             node
             for node in nodes
             if str(node.get("properties", {}).get("category", "")).lower() == category.lower()
         ]
+        # K6-C3: 内存过滤后补回分页(B3 重写时回归:此前丢 skip,翻页恒返回第 1 页)
+        nodes = nodes[skip:skip + limit]
+    else:
+        # B3: 无过滤时直接下推分页,避免全量扫描后再切片
+        nodes, _ = await asyncio.to_thread(
+            session.get_nodes,
+            node_type="decision",
+            skip=skip,
+            limit=limit,
+        )
 
-    return [_node_to_decision(node) for node in nodes[skip : skip + limit]]
+    return [_node_to_decision(node) for node in nodes[:limit]]
 
 
 @router.get("/causal-distance", response_model=CausalDistanceReport)
@@ -89,7 +99,9 @@ async def get_causal_chain(
     if node is None:
         raise HTTPException(status_code=404, detail=f"Decision '{decision_id}' not found")
 
-    neighbors = await asyncio.to_thread(session.get_neighbors, decision_id, 5)
+    # K9: 双向遍历——因果链=「依据(入边)+后果(出边)」。此前仅走出边,
+    # 只有入边的决策(如 DEC-L002-001 仅被 INFORMS 引用)呈现空链
+    neighbors = await asyncio.to_thread(session.get_neighbors, decision_id, 5, "both")
     chain = [
         {
             "id": neighbor.get("id"),

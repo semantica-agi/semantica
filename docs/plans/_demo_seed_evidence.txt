@@ -1,0 +1,11 @@
+## 演示数据预置(四模块串联感)
+[PASS] POST /api/rules -> 200 重建 QTime 规则
+[PASS] POST /api/rules/evaluate -> 200 评估全量规则
+  评估结果关键字段: {"matched": 5, "results": [{"rule_id": "rule_2cb7bd7d", "name": "QTime阈值链告警", "conclusions": ["needs_review(L001)", "needs_review(L002)", "needs_review(L003)", "needs_review(L006)", "needs_review(L007
+[PASS] POST /api/import -> 200 导入 2 条决策
+[PASS] GET /api/decisions -> 200 decisions 复查
+[FAIL] POST /api/annotations -> 201 L001 批注
+[FAIL] POST /api/annotations -> 201 L002 批注
+[PASS] GET /api/annotations -> 200 annotations 复查
+
+== 预置汇总: PASS=5 FAIL=2 ==

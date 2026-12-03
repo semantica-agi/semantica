@@ -149,10 +149,10 @@ function RegistryRow({
         ...rowStyle,
         background: selected
           ? "rgba(0, 82, 217,0.1)"
-          : "rgba(0, 0, 0, 0.02)",
+          : "rgba(0, 0, 0, 0.03)",
         borderColor: selected
           ? "rgba(54, 110, 244,0.26)"
-          : "rgba(54, 110, 244,0.1)",
+          : "rgba(54, 110, 244,0.08)",
         opacity: entry.enabled ? 1 : 0.55,
       }}
     >
@@ -376,6 +376,19 @@ export function OntologyManager() {
       )}
 
       <div style={shellStyle}>
+        {/* Hero(紧凑单行) */}
+        <section style={heroStyle}>
+          <h2 style={heroTitleStyle}>
+            <BookMarked size={15} color="#1f7a4d" />
+            已注册的本体
+          </h2>
+          <p style={heroTextStyle}>
+            管理已加载的 OWL / SKOS 本体:查看状态与规模,选中查看详情,启用、刷新或移除。
+          </p>
+        </section>
+
+        {/* 工具栏 + 列表:同一张内容卡 */}
+        <div style={contentCardStyle}>
         {/* Toolbar */}
         <div style={toolbarStyle}>
           <div style={searchBoxStyle}>
@@ -398,7 +411,7 @@ export function OntologyManager() {
                   ...(statusFilter === f ? filterPillActive : filterPillIdle),
                 }}
               >
-                {f === "all" ? "全部" : f === "internal" ? "内部" : f === "external" ? "外部" : f.toUpperCase()}
+                {f === "all" ? "全部" : f === "internal" ? "内部" : f === "external" ? "外部" : f === "skos" ? "含SKOS概念" : "OWL文件"}
               </button>
             ))}
           </div>
@@ -596,6 +609,7 @@ export function OntologyManager() {
             </div>
           )}
         </div>
+        </div>
       </div>
     </>
   );
@@ -630,19 +644,63 @@ const shellStyle: React.CSSProperties = {
   flexDirection: "column",
   width: "100%",
   height: "100%",
-  background: "#ffffff",
+  background: "transparent",
   overflow: "hidden",
+  padding: 22,
+  gap: 16,
+};
+
+// 对齐 tab 同款 hero 头部(紧凑单行)
+const heroStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "baseline",
+  gap: 12,
+  padding: "12px 18px",
+  border: "1px solid rgba(54, 110, 244,0.12)",
+  borderRadius: 16,
+  background: "linear-gradient(135deg, rgba(255, 255, 255,0.94), rgba(255, 255, 255,0.9))",
+  flexShrink: 0,
+  flexWrap: "wrap",
+};
+
+const heroTitleStyle: React.CSSProperties = {
+  margin: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 7,
+  color: "rgba(0, 0, 0, 0.9)",
+  fontSize: 17,
+  letterSpacing: "-0.02em",
+  whiteSpace: "nowrap",
+};
+
+const heroTextStyle: React.CSSProperties = {
+  margin: 0,
+  color: "rgba(0, 0, 0, 0.6)",
+  lineHeight: 1.5,
+  fontSize: 12.5,
 };
 
 const toolbarStyle: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: 10,
-  padding: "12px 18px",
+  padding: "12px 16px",
   borderBottom: "1px solid rgba(54, 110, 244,0.1)",
-  background: "rgba(255, 255, 255,0.72)",
   flexWrap: "wrap",
   flexShrink: 0,
+};
+
+// 工具栏 + 列表合并成的单张内容卡
+const contentCardStyle: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  flex: 1,
+  minHeight: 0,
+  border: "1px solid rgba(54, 110, 244,0.12)",
+  borderRadius: 20,
+  background: "rgba(255, 255, 255,0.78)",
+  overflow: "hidden",
 };
 
 const searchBoxStyle: React.CSSProperties = {
@@ -652,8 +710,8 @@ const searchBoxStyle: React.CSSProperties = {
   padding: "7px 12px",
   borderRadius: 10,
   border: "1px solid rgba(54, 110, 244,0.14)",
-  background: "rgba(0,0,0,0.045)",
-  flex: "0 0 280px",
+  background: "rgba(255, 255, 255,0.9)",
+  flex: "0 0 clamp(240px, 22vw, 280px)",
 };
 
 const searchInputStyle: React.CSSProperties = {
@@ -742,13 +800,12 @@ const listPanelStyle: React.CSSProperties = {
   flex: 1,
   minWidth: 0,
   overflowY: "auto",
-  borderRight: "1px solid rgba(54, 110, 244,0.08)",
 };
 
 const listStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
-  padding: "12px 14px",
+  padding: "14px 16px",
   gap: 8,
 };
 
@@ -757,9 +814,11 @@ const listHeaderStyle: React.CSSProperties = {
 };
 
 const listHeaderTextStyle: React.CSSProperties = {
-  color: "rgba(0, 0, 0, 0.6)",
+  color: "rgba(0, 0, 0, 0.55)",
   fontSize: 11,
-  fontWeight: 700,
+  fontWeight: 800,
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
 };
 
 const rowStyle: React.CSSProperties = {

@@ -1,0 +1,10 @@
+## markdown:frontmatter(id+type 完整契约,佐证 context_graph.py:2233)
+[PASS] GET /api/markdown/context-node/L001 -> 200 (期望 200) GET 当前 
+  当前 body 前 60 字: 'L001'
+[PASS] PUT /api/markdown/context-node/L001 -> 200 (期望 200) PUT 完整 frontmatter 
+[PASS] GET /api/markdown/context-node/L001 -> 200 (期望 200) 回读 
+  回读含 COV 正文: True
+[PASS] GET /api/markdown/context-node/L001 -> 200 (期望 200) 拿最新 revision 
+[PASS] PUT /api/markdown/context-node/L001 -> 200 (期望 200) 恢复(等价形态) 
+
+== 第六轮: PASS=6 FAIL=0 ==

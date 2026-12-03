@@ -39,6 +39,17 @@ const THEME_CSS = `
     border-radius: 14px;
     height: 100%;
   }
+  /* 滚动条纳入设计:体系蓝细条(arborist 内滚容器/右详情面板共用) */
+  .vocab-workspace * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(0, 82, 217, 0.3) transparent;
+  }
+  .vocab-workspace *::-webkit-scrollbar { width: 8px; height: 8px; }
+  .vocab-workspace *::-webkit-scrollbar-thumb {
+    background: rgba(0, 82, 217, 0.3);
+    border-radius: 4px;
+  }
+  .vocab-workspace *::-webkit-scrollbar-track { background: transparent; }
 `;
 
 export function VocabularyWorkspace() {
@@ -49,7 +60,7 @@ export function VocabularyWorkspace() {
       <style>{THEME_CSS}</style>
 
       {/* Left: Sidebar with scheme list + concept tree + import */}
-      <Sidebar onSelectConcept={setSelectedConcept} />
+      <Sidebar selectedConcept={selectedConcept} onSelectConcept={setSelectedConcept} />
 
       {/* Right: Concept detail panel */}
       <div className="vocab-main">

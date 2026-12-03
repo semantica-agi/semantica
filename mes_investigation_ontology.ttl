@@ -1,0 +1,73 @@
+@prefix mes: <http://cowintech.cn/ontologies/mes-investigation#ontology/> .
+@prefix onto: <http://cowintech.cn/ontologies/mes-investigation#ontology> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+onto: a owl:Ontology ;
+    rdfs:label "MES/WMS 智能调查本体" ;
+    owl:versionInfo "1.0" .
+
+mes:HAS_HOLD_EVENT a owl:ObjectProperty ;
+    rdfs:label "发生 HOLD 事件" ;
+    rdfs:comment "批次发生过 HOLD 事件(1:N)。关系属性:active(是否仍生效)、since(生效时刻)。调查语义:存在活动 HoldEvent → HOLD 类问题的直接对象。" ;
+    rdfs:domain mes:Lot ;
+    rdfs:range mes:HoldEvent .
+
+mes:HAS_QUALITY_RESULT a owl:ObjectProperty ;
+    rdfs:label "有质量结果" ;
+    rdfs:comment "批次在某工序的质量检测结果。调查语义:QUALITY 候选原因的验证依据(前序全 PASS → 排除)。" ;
+    rdfs:domain mes:Lot ;
+    rdfs:range mes:QualityResult .
+
+mes:HAS_TRACK_RECORD a owl:ObjectProperty ;
+    rdfs:label "有进出站记录" ;
+    rdfs:comment "批次的进出站留痕。关系属性:operation/in_time/out_time/wait_min/equipment。调查语义:PROCESS 方向佐证(wait_min)与实际加工设备反查。" ;
+    rdfs:domain mes:Lot ;
+    rdfs:range mes:TrackRecord .
+
+mes:RUNS_ON a owl:ObjectProperty ;
+    rdfs:label "运行于设备" ;
+    rdfs:comment "工序在该设备上执行(由跟踪记录的 (operation, equipment) 派生)。调查语义:设备方向验证的入口(EQUIPMENT 候选原因)。" ;
+    rdfs:domain mes:Operation ;
+    rdfs:range mes:Equipment .
+
+mes:SUBJECT_TO a owl:ObjectProperty ;
+    rdfs:label "受 Q-Time 规则约束" ;
+    rdfs:comment "批次在工序上受 Q-Time 规则约束。关系属性:operation。调查语义:Q-TIME 候选原因的验证入口(queryQTime 的规则来源)。" ;
+    rdfs:domain mes:Lot ;
+    rdfs:range mes:QTimeRule .
+
+mes:WENT_THROUGH a owl:ObjectProperty ;
+    rdfs:label "经过工序" ;
+    rdfs:comment "批次按路线顺序经过工序(seq 为顺序号)。调查语义:提供工序遍历与上游工序定位。" ;
+    rdfs:domain mes:Lot ;
+    rdfs:range mes:Operation .
+
+mes:Equipment a owl:Class ;
+    rdfs:label "设备(Equipment)" ;
+    rdfs:comment "加工设备,ID 形如 E\\d{3}。状态枚举:RUNNING/IDLE(正常)、DOWN/PM/SETUP(异常)。状态变迁历史保留,支持按时间点查询。真源:设备状态表。" .
+
+mes:HoldEvent a owl:Class ;
+    rdfs:label "HOLD 事件(HoldEvent)" ;
+    rdfs:comment "批次被暂停的事件。属性:holdType(Q-TIME/QUALITY/EQUIPMENT/PROCESS/MATERIAL/MANUAL/UNKNOWN)、reason/reasonCode、initiator 与 initiatorType(USER/SYSTEM)、active、since。真源:MES HOLD 事件表。" .
+
+mes:QTimeRule a owl:Class ;
+    rdfs:label "Q-Time 规则(QTimeRule)" ;
+    rdfs:comment "工序×产品族的等待时间阈值规则(如 QT-OP03-P23:OP03 工序、P23 产品族、阈值 120min)。真源:Q-Time 规则表。" .
+
+mes:QualityResult a owl:Class ;
+    rdfs:label "质量结果(QualityResult)" ;
+    rdfs:comment "批次在某工序的检测结果,项目级记录,result ∈ PASS/FAIL/PENDING。真源:质量结果表。" .
+
+mes:TrackRecord a owl:Class ;
+    rdfs:label "进出站记录(TrackRecord)" ;
+    rdfs:comment "批次进出站留痕:in_time/out_time/wait_min=出站-进站,并关联实际加工设备 equipment。真源:跟踪记录表。" .
+
+mes:Operation a owl:Class ;
+    rdfs:label "工序(Operation)" ;
+    rdfs:comment "工艺路线上的工序节点,ID 形如 OP\\d{2,3}。在路线上以 seq 排序。真源:工艺路线主数据。" .
+
+mes:Lot a owl:Class ;
+    rdfs:label "批次(Lot)" ;
+    rdfs:comment "晶圆制造批次。ID 规范 L\\d{3,5}(原始 ID 经规范化别名映射)。关键属性:状态(RUNNING/WAIT/HOLD/MATERIAL_WAIT/DONE)、当前工序、产品、产品族、产线。真源:MES lot 主表。" .
+

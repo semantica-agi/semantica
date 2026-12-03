@@ -312,6 +312,8 @@ export interface GraphLoadSummary {
   hasCoordinates?: boolean;
   layoutSource?: GraphLayoutSource;
   layoutReady?: boolean;
+  /** P1-UI: 大图局部加载时的提示语(锚点/深度/截断信息) */
+  loadNote?: string;
 }
 
 export interface GraphLoadProgress {

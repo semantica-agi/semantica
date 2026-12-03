@@ -1,0 +1,37 @@
+## 第二轮:参数修正重测
+[PASS] GET /api/ontology/registry -> 200 (期望 200) registry 拿本体 uri
+  本体 uri: http://cowintech.cn/ontologies/mes-investigation#ontology
+[FAIL] GET /api/ontology/graph?uri=http://cowintech.cn/ontologies/mes-investigation#ontology -> 404 (期望 200) ontology graph 带 uri
+[PASS] GET /api/ontology/entity/AuditDemo -> 404 (期望 404) entity AuditDemo(已清理,404 正确)
+[FAIL] GET /api/ontology/entity/Lot -> 404 (期望 200) entity Lot 现行
+[FAIL] GET /api/ontology/skos/concepts?scheme=demo -> 405 (期望 200) SKOS concepts 带 scheme
+[PASS] POST /api/ontology/skos/search -> 200 (期望 200) SKOS search(query 字段)
+[PASS] GET /api/ontology/alignments -> 200 (期望 200) alignments 现列表
+[PASS] DELETE /api/ontology/alignments?id=5ae05d27-e40c-5a5b-b71d-4f710706a5c4 -> 200 (期望 200) DELETE 带 id 清理
+[FAIL] GET /api/ontology/health?uri=http://cowintech.cn/ontologies/mes-investigation#ontology -> 404 (期望 200) health 带 uri
+[PASS] POST /api/ontology/shacl/generate -> 200 (期望 200) SHACL generate 带 uri
+[FAIL] GET /api/ontology/shacl/shapes?uri=http://cowintech.cn/ontologies/mes-investigation#ontology -> 404 (期望 200) SHACL shapes 带 uri
+[PASS] POST /api/ontology/shacl/validate -> 200 (期望 200) SHACL validate 带 turtle
+[PASS] GET /api/instances/form/AuditDemo -> 422 (期望 422) form AuditDemo(类型未发布,422 正确行为)
+[PASS] GET /api/graph/edges?limit=3 -> 200 (期望 200) edges 抽样拿真 id
+[PASS] POST /api/instances/edge/01c433b9-2e5b-51ba-b255-d0efba26d61d/retract -> 200 (期望 200) 边 retract 用真 id(随即 restore)
+[PASS] POST /api/instances/edge/01c433b9-2e5b-51ba-b255-d0efba26d61d/restore -> 404 (期望 404) 边 restore 探测(无此端点则记录)
+[PASS] POST /api/graph/distance-matrix -> 200 (期望 200) distance-matrix node_ids
+[PASS] GET /api/graph/subgraph?anchor=L001&depth=1 -> 200 (期望 200) subgraph anchor
+[FAIL] POST /api/annotations -> 422 (期望 200) 创建批注 node_id
+[PASS] DELETE /api/annotations/COV-ANN -> 404 (期望 404) 删除不存在批注 404
+[FAIL] GET /api/temporal/diff?node_id=L001&from_time=2026-01-01T00:00:00 -> 422 (期望 200) diff 带 from_time
+[PASS] GET /api/temporal/distance-history?source=L001&target=OP01 -> 200 (期望 200) distance-history source/target
+[PASS] GET /api/temporal/patterns?node_id=L001 -> 200 (期望 200) patterns node_id
+[PASS] GET /api/temporal/bounds?node_id=L001 -> 200 (期望 200) bounds node_id
+[PASS] GET /api/temporal/snapshot -> 200 (期望 200) snapshot
+[PASS] GET /api/vocabulary/schemes -> 200 (期望 200) schemes
+[PASS] GET /api/vocabulary/concepts?scheme=demo -> 200 (期望 200) concepts 带 scheme
+[PASS] GET /api/vocabulary/hierarchy?scheme=demo -> 200 (期望 200) hierarchy 带 scheme
+[FAIL] POST /api/vocabulary/import -> 422 (期望 200) import 最小 ttl
+[PASS] POST /api/rules/evaluate -> 200 (期望 200) evaluate 空 body(合法:全量规则)
+## 合法降级归类
+[PASS] GET /api/graph/semantic-neighborhood?node_id=L001 -> 503 (期望 503) 语义邻域:embeddings 未装 → 503 降级
+[PASS] GET /api/memories -> 503 (期望 503) memories:AgentMemory 未配置 → 503 降级
+
+== 二轮汇总: PASS=24 FAIL=8 ==

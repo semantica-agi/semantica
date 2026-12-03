@@ -15,29 +15,38 @@ import {
   Settings2,
   ShieldCheck,
   type LucideIcon,
+  Layers,
+  BookOpenText,
+  Cog,
+  Trash2,
 } from 'lucide-react';
 import { ErrorBoundary } from './ErrorBoundary';
 import { ExploreWorkspaceTabs, type ExploreView } from './ExploreWorkspaceTabs';
 import { fetchAgentMemoryAvailability } from './explorerCapabilities';
-import { hasOntologyUrlState } from './workspaces/OntologyWorkspace/ontologyUrlState';
+import { hasOntologyUrlState, writeFocusKind, writeFocusType, writeTab } from './workspaces/OntologyWorkspace/ontologyUrlState';
+import { StoryBar } from './workspaces/demoTheme';
 
 const DecisionWorkspace = lazy(() => import('./workspaces/DecisionWorkspace/DecisionWorkspace').then((module) => ({ default: module.DecisionWorkspace })));
 const DiffMergeWorkspace = lazy(() => import('./workspaces/DiffMergeWorkspace/DiffMergeWorkspace').then((module) => ({ default: module.DiffMergeWorkspace })));
 const GraphWorkspace = lazy(() => import('./workspaces/GraphWorkspace/GraphWorkspace').then((module) => ({ default: module.GraphWorkspace })));
+const InstanceWorkspace = lazy(() => import('./workspaces/GraphWorkspace/InstanceWorkspace').then((module) => ({ default: module.InstanceWorkspace })));
 const MemoryWorkspace = lazy(() => import('./workspaces/MemoryWorkspace').then((module) => ({ default: module.MemoryWorkspace })));
 const ImportExportWorkspace = lazy(() => import('./workspaces/ImportExportWorkspace/ImportExportWorkspace').then((module) => ({ default: module.ImportExportWorkspace })));
 const LineageDiagram = lazy(() => import('./workspaces/LineageWorkspace/LineageDiagram').then((module) => ({ default: module.LineageDiagram })));
 const ReasoningWorkspace = lazy(() => import('./workspaces/ReasoningWorkspace').then((module) => ({ default: module.ReasoningWorkspace })));
+const RulesWorkspace = lazy(() => import('./workspaces/RulesWorkspace').then((module) => ({ default: module.RulesWorkspace })));
 const SparqlWorkspace = lazy(() => import('./workspaces/SparqlWorkspace/SparqlWorkspace').then((module) => ({ default: module.SparqlWorkspace })));
 const VocabularyWorkspace = lazy(() => import('./workspaces/VocabularyWorkspace/VocabularyWorkspace').then((module) => ({ default: module.VocabularyWorkspace })));
 const RegistryTab = lazy(() => import('./workspaces/EnrichWorkspace/RegistryTab').then((module) => ({ default: module.RegistryTab })));
 const EntityResolutionTab = lazy(() => import('./workspaces/EnrichWorkspace/EntityResolutionTab').then((module) => ({ default: module.EntityResolutionTab })));
 const KGOverviewTab = lazy(() => import('./workspaces/ManageWorkspace/KGOverviewTab').then((module) => ({ default: module.KGOverviewTab })));
+const RecycleBinWorkspace = lazy(() => import('./workspaces/RecycleBinWorkspace').then((module) => ({ default: module.RecycleBinWorkspace })));
 const OntologySummaryTab = lazy(() => import('./workspaces/ManageWorkspace/OntologySummaryTab').then((module) => ({ default: module.OntologySummaryTab })));
 const OntologyWorkspace = lazy(() => import('./workspaces/OntologyWorkspace').then((module) => ({ default: module.OntologyWorkspace })));
+const MetaLayerWorkspace = lazy(() => import('./workspaces/MetaLayerWorkspace').then((module) => ({ default: module.MetaLayerWorkspace })));
 
-type WorkspaceId = 'welcome' | 'explore' | 'analyze' | 'decisions' | 'enrich' | 'manage' | 'ontology-hub';
-type AnalyzeView = 'sparql' | 'reasoning';
+type WorkspaceId = 'welcome' | 'meta-layer' | 'explore' | 'recycle' | 'analyze' | 'decisions' | 'enrich' | 'manage' | 'ontology-hub';
+type AnalyzeView = 'sparql' | 'reasoning' | 'rules';
 type EnrichView = 'import' | 'merge' | 'registry' | 'resolve';
 type ManageView = 'lineage' | 'kg-overview' | 'ontology';
 
@@ -113,11 +122,11 @@ const shellStyles = `
     --success: #2ba471;
 
     /* ── Shared workspace design tokens ── */
-    --ws-bg: #eeeeee;
-    --ws-surface: #f3f3f3;
+    --ws-bg: transparent;
+    --ws-surface: rgba(255, 255, 255, 0.88);
     --ws-surface-hover: rgba(0, 82, 217, 0.06);
-    --ws-border: #e8e8e8;
-    --ws-border-strong: #ddd;
+    --ws-border: rgba(54, 110, 244, 0.12);
+    --ws-border-strong: rgba(0, 82, 217, 0.28);
     --ws-text: rgba(0, 0, 0, 0.9);
     --ws-text-muted: rgba(0, 0, 0, 0.6);
     --ws-text-dim: rgba(0, 0, 0, 0.26);
@@ -134,6 +143,26 @@ const shellStyles = `
     --ws-radius: 14px;
     --ws-radius-sm: 8px;
     --ws-radius-lg: 20px;
+  }
+
+  /* ── Demo skin: semantica_admin_ux 三层管理端配额(元层/类型层/实例层壳级覆盖,
+     内部用 --ws-* 令牌的组件自动跟随)── */
+  .demo-skin {
+    --ws-bg: #e0edff;
+    --ws-surface: #ffffff;
+    --ws-border: #dcecff;
+    --ws-border-strong: #cfe2ff;
+    --ws-text: #19375b;
+    --ws-text-muted: #6780a5;
+    --ws-text-dim: #8296b8;
+    --ws-accent: #0672ff;
+    --ws-accent-soft: #e9f3ff;
+    --ws-green: #0e7c66;
+    --ws-amber: #b45309;
+    --ws-red: #d92d3f;
+    --ws-red-soft: #fff1f0;
+    --ws-radius: 10px;
+    --ws-radius-sm: 7px;
   }
 
   /* ── Shared workspace primitives (available to all workspace components) ── */
@@ -183,8 +212,8 @@ const shellStyles = `
   }
 
   .ws-card {
-    background: var(--ws-surface);
-    border: 1px solid var(--ws-border);
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(54, 110, 244, 0.12);
     border-radius: var(--ws-radius);
     padding: 20px;
     position: relative;
@@ -293,6 +322,15 @@ const shellStyles = `
     opacity: 0.45;
     cursor: not-allowed;
     transform: none !important;
+  }
+
+  /* 浏览器 autofill 会对已保存表单渲染淡黄/淡绿底,覆盖之(约束模具等裸 input 曾因此发绿) */
+  input:-webkit-autofill,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+    -webkit-text-fill-color: var(--text-main);
+    transition: background-color 9999s ease-out;
   }
 
   .ws-input {
@@ -433,8 +471,8 @@ const shellStyles = `
   .ws-stat-card {
     padding: 18px 20px;
     border-radius: var(--ws-radius);
-    border: 1px solid var(--ws-border);
-    background: var(--ws-surface);
+    border: 1px solid rgba(54, 110, 244, 0.12);
+    background: rgba(255, 255, 255, 0.88);
     position: relative;
     overflow: hidden;
   }
@@ -506,6 +544,30 @@ const shellStyles = `
     border-right: 1px solid var(--panel-border);
     background: rgba(255, 255, 255, 0.92);
     backdrop-filter: blur(18px);
+    min-height: 0;
+  }
+
+  /* K10c: 品牌标固定,仅菜单区滚动(用户建议采纳) */
+  .app-rail-menu {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    /* K10d: 出血到 rail 右缘,滚动条贴边 */
+    margin: 0 -14px;
+    padding: 0 14px;
+    /* 参考图风格:细条贴边(Chrome/Edge 走 webkit 伪元素,细于标准 thin) */
+    scrollbar-width: none;
+  }
+  .app-rail-menu::-webkit-scrollbar { width: 5px; }
+  .app-rail-menu::-webkit-scrollbar-track { background: transparent; }
+  .app-rail-menu::-webkit-scrollbar-thumb { background: rgba(0, 82, 217, 0.22); border-radius: 999px; }
+  .app-rail-menu::-webkit-scrollbar-thumb:hover { background: rgba(0, 82, 217, 0.4); }
+
+  .brand-pill {
+    flex-shrink: 0;
   }
 
   .brand-pill {
@@ -674,6 +736,8 @@ const shellStyles = `
   .workspace-body {
     flex: 1;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
   }
 
@@ -1466,23 +1530,46 @@ function WorkspaceShell({
   compact = false,
   kicker = 'Workspace',
   children,
+  heroIcon,
 }: {
-  title: string;
+  title?: string;
   subtitle?: string;
   tabs?: ReactNode;
   compact?: boolean;
   kicker?: string;
   children: ReactNode;
+  /** 约束模具同款设计语言:hero 白卡(图标+标题+描述一行)+ 白色内容卡容器 */
+  heroIcon?: ReactNode;
 }) {
+  if (heroIcon) {
+    return (
+      <section className="workspace-shell">
+        <div style={{ margin: 16, padding: "12px 18px", display: "flex", alignItems: "center", gap: 12, background: "linear-gradient(90deg, rgba(0, 82, 217,0.07), rgba(255,255,255,0.92))", border: "1px solid rgba(54,110,244,0.12)", borderRadius: 16, flexShrink: 0 }}>
+          <span style={{ color: "#0052d9", display: "flex", flexShrink: 0 }}>{heroIcon}</span>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0, flex: 1 }}>
+            <span style={{ fontSize: 17, fontWeight: 700, color: "rgba(0,0,0,0.88)", whiteSpace: "nowrap" }}>{title}</span>
+            <span style={{ fontSize: 12.5, color: "rgba(0,0,0,0.55)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{subtitle}</span>
+          </div>
+          {tabs ? <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>{tabs}</div> : null}
+        </div>
+        <div className="workspace-body" style={{ background: "rgba(255,255,255,0.88)", border: "1px solid rgba(54,110,244,0.12)", borderRadius: 16, margin: "0 16px 16px" }}>
+          {children}
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="workspace-shell">
       <header className={`workspace-header${compact ? " workspace-header--compact" : ""}`}>
         <div className="workspace-header-main">
           <div className="workspace-kicker">{kicker}</div>
-          <div className="workspace-title-block">
-            <h1 className="workspace-title">{title}</h1>
-            {subtitle ? <div className="workspace-subtitle">{subtitle}</div> : null}
-          </div>
+          {/* F4: title 可省——类型层降级为仅模式 pill(标题与 StoryBar 管线指示重复) */}
+          {title ? (
+            <div className="workspace-title-block">
+              <h1 className="workspace-title">{title}</h1>
+              {subtitle ? <div className="workspace-subtitle">{subtitle}</div> : null}
+            </div>
+          ) : null}
         </div>
         {tabs ? <div className="workspace-tabs">{tabs}</div> : null}
       </header>
@@ -1609,7 +1696,7 @@ function WelcomeScreen({
               <div className="landing-status-dot" />
               <span className="landing-status-text">{CONNECTION_STATUS_LABEL[stats.status]}</span>
               <div className="landing-status-divider" />
-              <span className="landing-status-version">COWIN · 语义智能平台</span>
+              <span className="landing-status-version">COWIN · Semantica</span>
             </div>
 
             <div className="landing-kicker" aria-label="产品类别">
@@ -1630,7 +1717,7 @@ function WelcomeScreen({
             <div className="landing-cta-row">
               <button className="landing-cta-primary" type="button" onClick={onOpenNetwork}>
                 <Network size={16} />
-                打开 COWIN 图谱
+                打开 COWIN · Semantica 知识图谱
                 <ArrowRight size={15} />
               </button>
               <button className="landing-cta-secondary" type="button" onClick={onOpenReasoning}>
@@ -1646,7 +1733,7 @@ function WelcomeScreen({
               <div className="landing-preview-dot" />
               <div className="landing-preview-dot" />
               <div className="landing-preview-dot" />
-              <div className="landing-preview-tab">COWIN 图谱</div>
+              <div className="landing-preview-tab">COWIN · Semantica</div>
             </div>
             <div className="landing-command-card">
               <div className="landing-command-icon">
@@ -1734,7 +1821,7 @@ function WelcomeScreen({
             <button className="landing-workspace-card landing-workspace-card--primary" type="button" onClick={onOpenNetwork}>
               <div>
                 <div className="landing-workspace-card-eyebrow">主工作区</div>
-                <div className="landing-workspace-card-title">COWIN 图谱</div>
+                <div className="landing-workspace-card-title">COWIN · Semantica 知识图谱</div>
                 <div className="landing-workspace-card-desc">
                   完整图谱、社区分组、聚焦邻域与距离智能 —— 尽在一块画布。
                 </div>
@@ -1781,7 +1868,7 @@ function WelcomeScreen({
 
 export default function App() {
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>(readInitialWorkspace);
-  const [exploreView, setExploreView] = useState<ExploreView>('graph');
+  const [exploreView, setExploreView] = useState<ExploreView>('instances');
   const [analyzeView, setAnalyzeView] = useState<AnalyzeView>('reasoning');
   const [enrichView, setEnrichView] = useState<EnrichView>('import');
   const [manageView, setManageView] = useState<ManageView>('lineage');
@@ -1819,7 +1906,35 @@ export default function App() {
   };
 
 
+  // K8: 回收站徽标计数(挂载/切换工作台/页内变更事件时刷新)
+  const [recycleBadge, setRecycleBadge] = useState(0);
+  useEffect(() => {
+    const refresh = () => {
+      fetch('/api/recycle/summary')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && typeof d.total === 'number') setRecycleBadge(d.total); })
+        .catch(() => undefined);
+    };
+    refresh();
+    window.addEventListener('k8-recycle-changed', refresh);
+    return () => window.removeEventListener('k8-recycle-changed', refresh);
+  }, [activeWorkspace]);
+
   const renderWorkspace = () => {
+    if (activeWorkspace === 'meta-layer') {
+      return (
+        <Suspense fallback={<div style={{ padding: 24, color: '#5a6b8c' }}>正在加载元层…</div>}>
+          <MetaLayerWorkspace
+            onViewTerms={(kindKey) => {
+              // F2: 元层种类 → 类型层词条过滤(URL 参数单点,OntologyWorkspace 挂载消费)
+              writeFocusKind(kindKey);
+              writeTab('terms');
+              switchWorkspace('ontology-hub');
+            }}
+          />
+        </Suspense>
+      );
+    }
     if (activeWorkspace === 'welcome') {
       return (
         <WelcomeScreen
@@ -1849,8 +1964,8 @@ export default function App() {
       return (
         <WorkspaceShell
           title="探索"
-          subtitle={exploreView === 'graph' ? undefined : exploreView === 'memories' ? "浏览并编辑规范的 AgentMemory 文档。" : "浏览图谱并在视图间切换，无需离开工作区。"}
-          kicker={exploreView === 'graph' ? '图谱工作室' : exploreView === 'memories' ? '记忆浏览' : '词汇浏览'}
+          subtitle={exploreView === 'graph' ? undefined : exploreView === 'memories' ? "浏览并编辑规范的 AgentMemory 文档。" : exploreView === 'instances' ? "实例层工作台:新建业务对象、连接关系、落真实数据。" : "浏览图谱并在视图间切换，无需离开工作区。"}
+          kicker={exploreView === 'graph' ? '图谱工作室' : exploreView === 'memories' ? '记忆浏览' : exploreView === 'instances' ? '实例工作台' : '词汇浏览'}
           compact
           tabs={
             <ExploreWorkspaceTabs
@@ -1862,7 +1977,14 @@ export default function App() {
         >
           <ErrorBoundary key={`explore-${exploreView}`}>
             <Suspense fallback={<WorkspaceFallback />}>
-              {exploreView === 'graph' ? (
+              {exploreView === 'instances' ? (
+                <div className="demo-skin" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
+                  <StoryBar current="instances" />
+                  <div style={{ flex: 1, minHeight: 0 }}>
+                    <InstanceWorkspace />
+                  </div>
+                </div>
+              ) : exploreView === 'graph' ? (
                 <GraphWorkspace
                   externalFocusNodeId={graphFocusRequest?.nodeId}
                   externalFocusToken={graphFocusRequest?.token}
@@ -1878,13 +2000,17 @@ export default function App() {
     if (activeWorkspace === 'analyze') {
       return (
         <WorkspaceShell
+          heroIcon={<FileSearch size={18} />}
           title="分析"
           subtitle="查询当前图谱并测试推理规则。"
-          kicker={analyzeView === 'reasoning' ? '推理引擎' : 'SPARQL 查询'}
+          kicker={analyzeView === 'reasoning' ? '推理引擎' : analyzeView === 'rules' ? '规则仓库' : 'SPARQL 查询'}
           tabs={
             <>
               <button className="workspace-tab" data-active={analyzeView === 'reasoning'} onClick={() => setAnalyzeView('reasoning')}>
                 推理演练场
+              </button>
+              <button className="workspace-tab" data-active={analyzeView === 'rules'} onClick={() => setAnalyzeView('rules')}>
+                规则
               </button>
               <button className="workspace-tab" data-active={analyzeView === 'sparql'} onClick={() => setAnalyzeView('sparql')}>
                 SPARQL 查询
@@ -1894,7 +2020,7 @@ export default function App() {
         >
           <ErrorBoundary key={`analyze-${analyzeView}`}>
             <Suspense fallback={<WorkspaceFallback />}>
-              {analyzeView === 'reasoning' ? <ReasoningWorkspace /> : <SparqlWorkspace />}
+              {analyzeView === 'reasoning' ? <ReasoningWorkspace /> : analyzeView === 'rules' ? <RulesWorkspace /> : <SparqlWorkspace />}
             </Suspense>
           </ErrorBoundary>
         </WorkspaceShell>
@@ -1904,6 +2030,7 @@ export default function App() {
     if (activeWorkspace === 'decisions') {
       return (
         <WorkspaceShell
+          heroIcon={<Scale size={18} />}
           title="决策"
           subtitle="检查决策链、因果上下文与先例匹配。"
           kicker="决策智能"
@@ -1920,6 +2047,7 @@ export default function App() {
     if (activeWorkspace === 'enrich') {
       return (
         <WorkspaceShell
+          heroIcon={<GitBranchPlus size={18} />}
           title="数据增强"
           subtitle="导入、导出、对账与审计图谱实体。"
           kicker="知识审计"
@@ -1955,8 +2083,6 @@ export default function App() {
     if (activeWorkspace === 'ontology-hub') {
       return (
         <WorkspaceShell
-          title="本体中心"
-          subtitle="加载、浏览、编辑并治理本体与词汇表。"
           kicker="模式治理"
           compact
         >
@@ -1968,7 +2094,30 @@ export default function App() {
                   setActiveWorkspace('explore');
                   setExploreView('graph');
                 }}
+                onJumpToInstances={(typeUri: string) => {
+                  // F2: 类型层词条 → 实例层按类型过滤(URL 参数单点,InstanceWorkspace 挂载消费)
+                  writeFocusType(typeUri);
+                  switchWorkspace('explore');
+                  setExploreView('instances');
+                }}
               />
+            </Suspense>
+          </ErrorBoundary>
+        </WorkspaceShell>
+      );
+    }
+
+    if (activeWorkspace === 'recycle') {
+      return (
+        <WorkspaceShell
+          heroIcon={<Trash2 size={18} />}
+          title="回收站"
+          subtitle="删除的词条 / 业务对象 / 关系 / 种类都会先移到这里,随时可恢复。"
+          kicker="数据安全网"
+        >
+          <ErrorBoundary key="recycle">
+            <Suspense fallback={<WorkspaceFallback />}>
+              <RecycleBinWorkspace />
             </Suspense>
           </ErrorBoundary>
         </WorkspaceShell>
@@ -1977,6 +2126,7 @@ export default function App() {
 
     return (
       <WorkspaceShell
+        heroIcon={<Settings2 size={18} />}
         title="管理"
         subtitle="审查溯源、谱系、本体与治理上下文。"
         kicker="图谱治理"
@@ -2013,10 +2163,37 @@ export default function App() {
       <style>{shellStyles}</style>
       <div className="app-shell">
         <aside className="app-rail">
-          <button className="brand-pill" title="COWIN 知识图谱" onClick={() => switchWorkspace('welcome')} style={{ cursor: 'pointer', border: '1px solid rgba(54, 110, 244,0.18)', padding: 0, background: 'transparent', overflow: 'hidden' }}>
+          <button className="brand-pill" title="COWIN · Semantica 知识图谱" onClick={() => switchWorkspace('welcome')} style={{ cursor: 'pointer', border: '1px solid rgba(54, 110, 244,0.18)', padding: 0, background: 'transparent', overflow: 'hidden' }}>
             <img src="/favicon.png" alt="COWIN" width={34} height={34} style={{ display: 'block', borderRadius: 'inherit' }} />
           </button>
-          {navItems.map(({ id, label, hint, icon: Icon }) => (
+          {/* K10c: 菜单区可滚(品牌标固定);「更多工具」分组标签按用户建议移除 */}
+          {/* F3: 导航再推导——主线(三层+回收站)与工具两组视觉分层,零路由改动 */}
+          <div className="app-rail-menu">
+          <div style={{ fontSize: 10, fontWeight: 700, color: '#8ea7d9', letterSpacing: 2, padding: '10px 14px 4px', userSelect: 'none' }}>主线</div>
+          {([
+            { mode: 'meta-layer', label: '元层', icon: Layers },
+            { mode: 'ontology-hub', label: '类型层', icon: BookOpenText },
+            { mode: 'explore', label: '实例层', icon: Cog },
+            { mode: 'recycle', label: '回收站', icon: Trash2 },
+          ] as { mode: WorkspaceId; label: string; icon: typeof Database }[]).map(({ mode, label, icon: Icon }) => (
+            <button
+              key={mode}
+              className="nav-button"
+              data-active={activeWorkspace === mode}
+              onClick={() => switchWorkspace(mode)}
+              title={`${label}工作台`}
+              style={{ position: 'relative' }}
+            >
+              <span className="nav-icon"><Icon size={18} strokeWidth={1.8} /></span>
+              <span className="nav-label" style={{ fontWeight: 700 }}>{label}</span>
+              {mode === 'recycle' && recycleBadge > 0 && (
+                <span style={{ position: 'absolute', top: 3, right: 6, background: '#d54941', color: '#fff', borderRadius: 999, fontSize: 9.5, fontWeight: 700, minWidth: 16, textAlign: 'center', padding: '0 4px', lineHeight: '16px' }}>{recycleBadge > 99 ? '99+' : recycleBadge}</span>
+              )}
+            </button>
+          ))}
+          {/* 去重:知识探索=实例层、本体中心=类型层,统一从三段入口进入 */}
+          <div style={{ fontSize: 10, fontWeight: 700, color: '#8ea7d9', letterSpacing: 2, padding: '14px 14px 4px', userSelect: 'none', borderTop: '1px solid rgba(54, 110, 244, 0.12)', marginTop: 6 }}>工具</div>
+          {navItems.filter(({ id }) => id !== 'explore' && id !== 'ontology-hub').map(({ id, label, hint, icon: Icon }) => (
             <button
               key={id}
               className="nav-button"
@@ -2028,6 +2205,7 @@ export default function App() {
               <span className="nav-label">{label}</span>
             </button>
           ))}
+          </div>
         </aside>
         {renderWorkspace()}
       </div>

@@ -594,7 +594,7 @@ test("resolveEdgeElementStyle renders curated full-graph backbone quietly", () =
   assert.ok(Number(style.size ?? 0) <= GRAPH_THEME.edges.fullGraphStructure.backboneMaxSize);
 });
 
-test("resolveEdgeElementStyle renders high-value bridge as a calm curved teal edge", () => {
+test("resolveEdgeElementStyle renders high-value bridge as a clearly visible curved teal edge (K7: 提升边可见性,0.14→0.6)", () => {
   const style = resolveEdgeElementStyle(
     GRAPH_THEME,
     "overview",
@@ -617,7 +617,7 @@ test("resolveEdgeElementStyle renders high-value bridge as a calm curved teal ed
   assert.equal(style.hidden, false);
   assert.equal(style.type, "curve");
   assert.notEqual(style.type, "arrow");
-  assert.match(style.color ?? "", /rgba\(.+,\s*0\.14\)/);
+  assert.match(style.color ?? "", /rgba\(.+,\s*0\.6\)/);
   assert.equal(style.curvature, GRAPH_THEME.edges.fullGraphStructure.bridgeCurveStrength);
   assert.ok(Number(style.size ?? 0) <= GRAPH_THEME.edges.fullGraphStructure.bridgeMaxSize);
 });

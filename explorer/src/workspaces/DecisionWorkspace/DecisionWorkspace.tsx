@@ -93,6 +93,8 @@ export function DecisionWorkspace() {
   const [listLoading, setListLoading] = useState(true);
   const [filter, setFilter] = useState("");
   const [error, setError] = useState("");
+  const [precedents, setPrecedents] = useState<Array<{ decision_id: string; category?: string; outcome?: string; scenario?: string }> | null>(null);
+  const [compliance, setCompliance] = useState<{ compliant?: boolean; violations?: unknown[] } | null>(null);
 
   // Tracks the active chain request so stale responses from rapid selections are ignored.
   const chainCtrlRef = useRef<AbortController | null>(null);
@@ -136,7 +138,18 @@ export function DecisionWorkspace() {
     setSelected(d);
     setChainLoading(true);
     setChain([]);
+    setPrecedents(null);
+    setCompliance(null);
     setError("");
+    // K12: 先例匹配 + 合规检查与因果链并行拉取(页面副标题承诺的能力)
+    fetch(`/api/decisions/${encodeURIComponent(d.decision_id)}/precedents`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => { if (!ctrl.signal.aborted && Array.isArray(data)) setPrecedents(data); })
+      .catch(() => undefined);
+    fetch(`/api/decisions/${encodeURIComponent(d.decision_id)}/compliance`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => { if (!ctrl.signal.aborted && data) setCompliance(data); })
+      .catch(() => undefined);
     try {
       const res = await fetch(`/api/decisions/${encodeURIComponent(d.decision_id)}/chain`, { signal: ctrl.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -262,6 +275,63 @@ export function DecisionWorkspace() {
                 )}
               </div>
               <CausalFlow chain={chain} loading={chainLoading} />
+            </div>
+
+            {/* 先例匹配 */}
+            <div className="ws-card" style={{ padding: 22, marginTop: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+                <div style={{ width: 8, height: 8, borderRadius: 999, background: "var(--ws-accent)" }} />
+                <div style={{ color: "var(--ws-text)", fontSize: 14, fontWeight: 700 }}>先例匹配</div>
+                {precedents !== null && (
+                  <span className="ws-pill ws-pill--accent" style={{ marginLeft: "auto" }}>{precedents.length} 个同类先例</span>
+                )}
+              </div>
+              {precedents === null ? (
+                <div style={{ color: "var(--ws-text-dim)", fontSize: 12.5 }}>加载中…</div>
+              ) : precedents.length === 0 ? (
+                <div style={{ color: "var(--ws-text-dim)", fontSize: 12.5 }}>没有找到同类先例(按类别与场景词匹配)。</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {precedents.map((p) => (
+                    <div key={p.decision_id} style={{ padding: "10px 12px", borderRadius: "var(--ws-radius-sm)", background: "var(--ws-surface)", border: "1px solid var(--ws-border)" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ws-text)" }}>{p.decision_id}</span>
+                        {p.category && <span className="ws-pill ws-pill--mono" style={{ fontSize: 10 }}>{p.category}</span>}
+                        {p.outcome && <OutcomeBadge outcome={p.outcome} />}
+                      </div>
+                      {p.scenario && <div style={{ marginTop: 5, fontSize: 11.5, color: "var(--ws-text-muted)" }}>{p.scenario}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 合规检查 */}
+            <div className="ws-card" style={{ padding: 22, marginTop: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+                <div style={{ width: 8, height: 8, borderRadius: 999, background: compliance?.compliant ? "#0e7c66" : "var(--ws-amber)" }} />
+                <div style={{ color: "var(--ws-text)", fontSize: 14, fontWeight: 700 }}>合规检查</div>
+                {compliance && (
+                  <span className="ws-pill ws-pill--mono" style={{ marginLeft: "auto", fontSize: 10 }}>
+                    {compliance.compliant ? "合规" : `${(compliance.violations ?? []).length} 项待处理`}
+                  </span>
+                )}
+              </div>
+              {compliance === null ? (
+                <div style={{ color: "var(--ws-text-dim)", fontSize: 12.5 }}>加载中…</div>
+              ) : compliance.compliant ? (
+                <div style={{ color: "#0e7c66", fontSize: 12.5 }}>✓ 未发现合规违规。</div>
+              ) : (compliance.violations ?? []).length === 0 ? (
+                <div style={{ color: "var(--ws-text-dim)", fontSize: 12.5 }}>无违规记录。</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {compliance.violations!.map((v, idx) => (
+                    <div key={idx} style={{ padding: "8px 12px", borderRadius: "var(--ws-radius-sm)", background: "var(--ws-red-soft)", border: "1px solid rgba(213, 73, 65,0.25)", fontSize: 12, color: "#d54941" }}>
+                      {typeof v === "string" ? v : JSON.stringify(v)}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ) : (

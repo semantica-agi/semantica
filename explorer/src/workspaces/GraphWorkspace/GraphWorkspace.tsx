@@ -46,6 +46,7 @@ import { createTemporalSnapshotGuards, type TemporalSnapshotResponse } from "./t
 import { SMALL_GRAPH_MAX_NODES } from "./smallGraphLayout";
 import { buildRealtimeEdgeAttributes } from "./realtimeGraphAttributes";
 import type { LinkPrediction, PathResponse } from "./GraphInspectorPanel";
+import { InstanceAdminDrawer } from "./InstanceAdminDrawer";
 import type { MarkdownApplyResult } from "./markdownResourceClient";
 import {
   NodeMarkdownRefreshGuard,
@@ -190,6 +191,7 @@ function getGraphSummarySignature(summary: GraphLoadSummary): string {
     summary.layoutSource ?? "unknown",
     summary.layoutReady ? "ready" : "runtime",
     summary.loadTimeMs,
+    summary.loadNote ?? "",
   ].join(":");
 }
 
@@ -1251,6 +1253,10 @@ export function GraphWorkspace({ externalFocusNodeId, externalFocusToken, onDirt
   const [selectedNodeId, setSelectedNodeId] = useState("");
   const [focusedNodeId, setFocusedNodeId] = useState("");
   const [lastGroupedSelectedNodeId, setLastGroupedSelectedNodeId] = useState("");
+  // B1(P0 收尾): 图写回入口 —— 服务端 /api/graph/save 一直存在但没有任何
+  // 前端入口,实例/词条/约束的直写改动全部只活在内存里,重启即丢。
+  const [graphDirty, setGraphDirty] = useState(false);
+  const [graphSaveState, setGraphSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [selectedEdgeId, setSelectedEdgeId] = useState("");
   const [isLayoutRunning, setIsLayoutRunning] = useState(false);
   const [graphReady, setGraphReady] = useState(false);
@@ -1394,6 +1400,7 @@ export function GraphWorkspace({ externalFocusNodeId, externalFocusToken, onDirt
     isError: isGraphLoadError,
     error: graphLoadError,
     refetch: refetchGraph,
+    switchAnchor,
   } = useLoadGraph({
     enabled: true,
     onGraphReady: applyGraphReadySummary,
@@ -1408,6 +1415,46 @@ export function GraphWorkspace({ externalFocusNodeId, externalFocusToken, onDirt
     setLoadingProgress(null);
     void refetchGraph();
   }, [refetchGraph]);
+
+  // B1: 图写回 —— 原子保存到会话来源文件(persistence.py /api/graph/save)
+  const handleSaveGraph = useCallback(async () => {
+    setGraphSaveState("saving");
+    try {
+      const res = await fetch("/api/graph/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(String(data.detail ?? res.status));
+      setGraphDirty(false);
+      setGraphSaveState("saved");
+      logEvent("save", `图谱已保存:${data.path}(${data.node_count} 节点 / ${data.edge_count} 边)`);
+      window.setTimeout(() => setGraphSaveState((s) => (s === "saved" ? "idle" : s)), 3000);
+    } catch (saveError) {
+      setGraphSaveState("error");
+      logEvent("save", `保存失败:${saveError instanceof Error ? saveError.message : String(saveError)}`);
+    }
+  }, []);
+
+  // R1: 自动落盘 —— 置脏后静默 8 秒自动写回(整图写,窗口内新改动一并入库);
+  // 失败不自动重试(避免坏后端时循环轰炸),手动按钮即重试
+  useEffect(() => {
+    if (!graphDirty) return;
+    const timer = window.setTimeout(() => { void handleSaveGraph(); }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [graphDirty, handleSaveGraph]);
+
+  // 有未保存改动时拦截页面离开(浏览器原生确认框)
+  useEffect(() => {
+    if (!graphDirty) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [graphDirty]);
 
   useEffect(() => {
     if (isLayoutRunning) {
@@ -1932,6 +1979,10 @@ export function GraphWorkspace({ externalFocusNodeId, externalFocusToken, onDirt
         }
         const eventType = message.data?.event_type;
         const payload = message.data?.payload;
+        // 任何服务端图变更加重保存标记(save 回写成功后清除)
+        if (eventType) {
+          setGraphDirty(true);
+        }
         if (eventType === "ADD_NODE" && payload?.id) {
           batchMergeNodes([
             {
@@ -1948,22 +1999,39 @@ export function GraphWorkspace({ externalFocusNodeId, externalFocusToken, onDirt
           sceneRef.current?.getRuntime()?.requestRender();
         }
         if (eventType === "UPDATE_NODE" && payload?.id && graph.hasNode(payload.id)) {
-          markdownRefreshGuard.invalidate(payload.id);
-          const properties = payload.properties ?? {};
-          const current = graph.getNodeAttributes(payload.id) as NodeAttributes;
-          const content = typeof properties.content === "string" ? properties.content : "";
-          graph.mergeNodeAttributes(payload.id, {
-            ...buildNodeMarkdownAttributeUpdate(payload.id, content, properties),
-            nodeType: payload.type ?? current.nodeType,
-            valid_from: properties.valid_from ?? null,
-            valid_until: properties.valid_until ?? null,
-          });
-          logEvent(
-            "update-node",
-            `Updated node ${payload.id} via realtime ws`,
-            { nodeId: payload.id, nodeType: payload.type },
-          );
-          setGraphVersion((version) => version + 1);
+          // B1: retract(软删)广播的是 UPDATE_* + retraction 墓碑 —— 从画布摘除,
+          // 不走属性合并(purge 的 REMOVE_* 分支在下方,已是硬删路径)。
+          if (payload.retraction) {
+            graph.dropNode(payload.id); // graphology 会连带摘除关联边
+            logEvent("remove-node", `Removed node ${payload.id} via realtime ws (retract)`, { nodeId: payload.id });
+            setGraphVersion((current) => current + 1);
+            sceneRef.current?.getRuntime()?.requestRender();
+          } else {
+            markdownRefreshGuard.invalidate(payload.id);
+            const properties = payload.properties ?? {};
+            const current = graph.getNodeAttributes(payload.id) as NodeAttributes;
+            const content = typeof properties.content === "string" ? properties.content : "";
+            graph.mergeNodeAttributes(payload.id, {
+              ...buildNodeMarkdownAttributeUpdate(payload.id, content, properties),
+              nodeType: payload.type ?? current.nodeType,
+              valid_from: properties.valid_from ?? null,
+              valid_until: properties.valid_until ?? null,
+            });
+            logEvent(
+              "update-node",
+              `Updated node ${payload.id} via realtime ws`,
+              { nodeId: payload.id, nodeType: payload.type },
+            );
+            setGraphVersion((version) => version + 1);
+            sceneRef.current?.getRuntime()?.requestRender();
+          }
+        }
+        // B1: retract_edge / 级联撤边广播 UPDATE_EDGE + retraction —— 此前无该
+        // 分支,事件被静默丢弃,画布边不消失。
+        if (eventType === "UPDATE_EDGE" && payload?.retraction && payload?.id && graph.hasEdge(String(payload.id))) {
+          graph.dropEdge(String(payload.id));
+          logEvent("remove-edge", `Removed edge ${payload.id} via realtime ws (retract)`, { edgeId: String(payload.id) });
+          setGraphVersion((current) => current + 1);
           sceneRef.current?.getRuntime()?.requestRender();
         }
         if (eventType === "ADD_EDGE") {
@@ -1983,6 +2051,27 @@ export function GraphWorkspace({ externalFocusNodeId, externalFocusToken, onDirt
           logEvent("add-edge", `Added edge ${payload.edgeType ?? payload.id} (${payload.source_id} → ${payload.target_id}) via realtime ws`, { edgeId: payload.id, edgeType: payload.edgeType, source: payload.source_id, target: payload.target_id });
           setGraphVersion((current) => current + 1);
           sceneRef.current?.getRuntime()?.requestRender();
+        }
+        // P1: retract/purge broadcasts — keep the canvas in sync with removals
+        // (previously only ADD/UPDATE events were handled, so retracted nodes
+        // and edges stayed on screen until a manual reload).
+        if (eventType === "REMOVE_NODE" || eventType === "DELETE_NODE") {
+          const removedId = String(payload?.id ?? message.data?.entity_id ?? "");
+          if (removedId && graph.hasNode(removedId)) {
+            graph.dropNode(removedId); // also drops incident edges (graphology)
+            logEvent("remove-node", `Removed node ${removedId} via realtime ws`, { nodeId: removedId });
+            setGraphVersion((current) => current + 1);
+            sceneRef.current?.getRuntime()?.requestRender();
+          }
+        }
+        if (eventType === "REMOVE_EDGE" || eventType === "DELETE_EDGE") {
+          const removedEdgeId = String(payload?.id ?? message.data?.entity_id ?? "");
+          if (removedEdgeId && graph.hasEdge(removedEdgeId)) {
+            graph.dropEdge(removedEdgeId);
+            logEvent("remove-edge", `Removed edge ${removedEdgeId} via realtime ws`, { edgeId: removedEdgeId });
+            setGraphVersion((current) => current + 1);
+            sceneRef.current?.getRuntime()?.requestRender();
+          }
         }
       } catch (socketError) {
         console.error("[GraphWorkspace] websocket update failed", socketError);
@@ -3119,10 +3208,39 @@ export function GraphWorkspace({ externalFocusNodeId, externalFocusToken, onDirt
                   {summary ? (
                     <MetricChip>{summary.nodeCount.toLocaleString()} 个节点 · {summary.edgeCount.toLocaleString()} 条边</MetricChip>
                   ) : null}
+                  {summary?.loadNote ? <MetricChip tone="warm">{summary.loadNote}</MetricChip> : null}
+                  {/* K4: 画布职责定位——专项分析入口,日常增删改查走实例工作台 */}
+                  <MetricChip tone="subtle">专项分析工具 · 日常增删改查请用「实例」工作台</MetricChip>
                   {activeNodeCount !== null ? (
                     <MetricChip tone="success">{activeNodeCount.toLocaleString()} 个活跃</MetricChip>
                   ) : null}
                   {focusedSummary ? <MetricChip tone="warm">{focusedSummary}</MetricChip> : null}
+                  <button
+                    onClick={() => void handleSaveGraph()}
+                    disabled={graphSaveState === "saving"}
+                    title={graphDirty ? "有未保存改动,点击写回来源文件" : "把当前图谱原子写回来源文件"}
+                    style={{
+                      border: "1px solid rgba(0, 82, 217, 0.35)",
+                      background: graphDirty ? "rgba(0, 82, 217, 0.12)" : "transparent",
+                      color: graphSaveState === "error" ? "#d54941" : "#0052d9",
+                      borderRadius: 999,
+                      padding: "3px 12px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: graphSaveState === "saving" ? "wait" : "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {graphSaveState === "saving"
+                      ? "保存中…"
+                      : graphSaveState === "saved"
+                        ? "已保存 ✓"
+                        : graphSaveState === "error"
+                          ? "保存失败,重试"
+                          : graphDirty
+                            ? "保存改动 ●"
+                            : "保存图谱"}
+                  </button>
                 </div>
                 <div className="explore-workflow-bar">
                   <SearchCommandBar
@@ -3132,7 +3250,12 @@ export function GraphWorkspace({ externalFocusNodeId, externalFocusToken, onDirt
                     onSubmit={() => void handleSearch()}
                     onSelectSuggestion={(result) => {
                       setSearchQuery("");
-                      focusNode(result.node.id);
+                      // B4: 命中节点在当前子图内 → 聚焦;在子图外 → 换锚重载
+                      if (graph.hasNode(result.node.id)) {
+                        focusNode(result.node.id);
+                      } else {
+                        switchAnchor(result.node.id);
+                      }
                     }}
                   />
                   <SegmentedModeControl items={viewModeItems} />
@@ -3414,6 +3537,13 @@ export function GraphWorkspace({ externalFocusNodeId, externalFocusToken, onDirt
               </InspectorPanel>
             </div>
           ) : null}
+          <InstanceAdminDrawer
+            nodeId={selectedNodeId || null}
+            onMutated={() => {
+              setGraphDirty(true);
+              setGraphVersion((current) => current + 1);
+            }}
+          />
         </div>
       </div>
     </div>

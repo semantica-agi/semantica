@@ -198,14 +198,14 @@ export function AlignmentsTab() {
   return (
     <div style={pageStyle}>
       <section style={heroStyle}>
-        <div>
-          <div style={kickerStyle}><GitMerge size={14} /> 对齐矩阵</div>
-          <h2 style={titleStyle}>跨本体映射</h2>
-          <p style={textStyle}>
-            管理等价与 SKOS 匹配关系，包含置信度、来源说明、
-            审核人信息以及基于标签的建议。
-          </p>
-        </div>
+        <h2 style={titleStyle}>
+          <GitMerge size={15} color="#1f7a4d" />
+          跨本体映射
+        </h2>
+        <p style={textStyle}>
+          管理等价与 SKOS 匹配关系，包含置信度、来源说明、
+          审核人信息以及基于标签的建议。
+        </p>
         <div style={summaryGridStyle}>
           <Metric label="映射数" value={alignments.length} />
           <Metric label="关系数" value={relationCounts.size} />
@@ -216,9 +216,7 @@ export function AlignmentsTab() {
       {error ? <div style={errorStyle}>{error}</div> : null}
 
       <div style={ephemeralBannerStyle}>
-        对齐数据存储在服务器内存中，重启后不会保留。
-        请导出您的图谱或本体以保存已记录的映射。
-      </div>
+        对齐数据已自动持久化到本体 sidecar(随图谱文件保存),重启后自动还原。</div>
 
       {matrix.ontologies.length >= 2 ? (
         <section style={cardStyle}>
@@ -405,11 +403,10 @@ function Metric({ label, value }: { label: string; value: number }) {
 }
 
 const pageStyle: CSSProperties = { height: "100%", overflow: "auto", padding: 22, display: "flex", flexDirection: "column", gap: 16 };
-const heroStyle: CSSProperties = { display: "flex", justifyContent: "space-between", gap: 18, padding: 22, border: "1px solid rgba(54, 110, 244,0.12)", borderRadius: 22, background: "linear-gradient(135deg, rgba(255, 255, 255,0.94), rgba(255, 255, 255,0.9))" };
-const kickerStyle: CSSProperties = { display: "inline-flex", gap: 8, alignItems: "center", color: "#1f7a4d", fontSize: 11, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase" };
-const titleStyle: CSSProperties = { margin: "8px 0", color: "rgba(0, 0, 0, 0.9)", fontSize: 26, letterSpacing: "-0.04em" };
-const textStyle: CSSProperties = { margin: 0, color: "rgba(0, 0, 0, 0.6)", lineHeight: 1.6, maxWidth: 620 };
-const summaryGridStyle: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(3, minmax(100px, 1fr))", gap: 10, minWidth: 320 };
+const heroStyle: CSSProperties = { display: "flex", alignItems: "baseline", gap: 12, padding: "12px 18px", border: "1px solid rgba(54, 110, 244,0.12)", borderRadius: 16, background: "linear-gradient(135deg, rgba(255, 255, 255,0.94), rgba(255, 255, 255,0.9))", flexWrap: "wrap" };
+const titleStyle: CSSProperties = { margin: 0, display: "inline-flex", alignItems: "center", gap: 7, color: "rgba(0, 0, 0, 0.9)", fontSize: 17, letterSpacing: "-0.02em", whiteSpace: "nowrap" };
+const textStyle: CSSProperties = { margin: 0, color: "rgba(0, 0, 0, 0.6)", lineHeight: 1.5, fontSize: 12.5 };
+const summaryGridStyle: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(3, minmax(100px, 1fr))", gap: 10, minWidth: 320, marginLeft: "auto" };
 const metricStyle: CSSProperties = { padding: 14, borderRadius: 16, background: "rgba(0, 0, 0, 0.035)", border: "1px solid rgba(54, 110, 244,0.1)", display: "flex", flexDirection: "column", gap: 4 };
 const gridStyle: CSSProperties = { display: "grid", gridTemplateColumns: "minmax(320px, 0.9fr) minmax(360px, 1.1fr)", gap: 16 };
 const cardStyle: CSSProperties = { padding: 18, border: "1px solid rgba(54, 110, 244,0.12)", borderRadius: 20, background: "rgba(255, 255, 255,0.78)", boxShadow: "inset 0 1px 0 rgba(0, 0, 0, 0.04)" };

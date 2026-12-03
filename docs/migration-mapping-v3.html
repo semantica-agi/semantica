@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>三层迁移映射图 v3 · Demo → Semantica(全量新证据版)</title>
+<style>
+  :root{
+    --ink:#1c2740; --muted:#5a6b8c; --line:#c9d4e8; --bg:#f4f7fc;
+    --meta:#7c5cd6; --meta-bg:#f1ecfc;
+    --type:#0e7c66; --type-bg:#e9f7f2;
+    --inst:#0b6bcb; --inst-bg:#eaf3fd;
+    --gap:#d64545; --comp:#c77d0a; --dev:#0f8bb0; --rev:#7a4fb3; --ok:#2e8b57;
+    --trap:#b3452e; --trap-bg:#fdf0ec; --debt:#6b7280; --debt-bg:#f3f4f6;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:28px 34px 40px}
+  h1{font-size:20px;font-weight:800}
+  .sub{font-size:12px;color:var(--muted);margin-top:4px}
+  .sub b{color:var(--ink)}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0 20px;padding:10px 14px;background:#fff;border:1px solid var(--line);border-radius:10px;font-size:11.5px;align-items:center}
+  .legend .it{display:flex;align-items:center;gap:6px}
+  .lg-line{width:34px;height:0;border-top:2.5px solid var(--ink);position:relative}
+  .lg-line.dash{border-top-style:dashed;border-top-color:var(--gap)}
+  .lg-line.thin{border-top-style:dotted;border-top-color:var(--rev);border-top-width:3px}
+  .lg-line.solid::after,.lg-line.dash::after,.lg-line.thin::after{content:"";position:absolute;right:-2px;top:-4.5px;border:4px solid transparent}
+  .lg-line.solid::after{border-left-color:var(--ink)}
+  .lg-line.dash::after{border-left-color:var(--gap)}
+  .lg-line.thin::after{border-left-color:var(--rev)}
+  .chip{display:inline-block;padding:1px 7px;border-radius:20px;font-size:10.5px;font-weight:700;color:#fff}
+  .chip.gap{background:var(--gap)} .chip.comp{background:var(--comp)} .chip.dev{background:var(--dev)}
+  .chip.rev{background:var(--rev)} .chip.ok{background:var(--ok)} .chip.trap{background:var(--trap)} .chip.debt{background:var(--debt)}
+  .band{display:grid;grid-template-columns:14px 330px 190px 430px 1fr;border-radius:14px;margin-bottom:18px;overflow:hidden;border:1px solid var(--line);background:#fff}
+  .band .side{writing-mode:vertical-rl;text-orientation:upright;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:900;letter-spacing:6px;color:#fff;padding:10px 0}
+  .band.meta .side{background:var(--meta)} .band.type .side{background:var(--type)} .band.inst .side{background:var(--inst)}
+  .colL,.colR{padding:14px 16px 16px;display:flex;flex-direction:column;gap:9px}
+  .colL{background:var(--meta-bg)} .band.type .colL{background:var(--type-bg)} .band.inst .colL{background:var(--inst-bg)}
+  .colR{background:#fbfcff;border-left:1px dashed var(--line)}
+  .colT{font-size:11px;font-weight:800;letter-spacing:1px;color:var(--muted);text-transform:uppercase;margin-bottom:2px}
+  .card{background:#fff;border:1px solid var(--line);border-left:3px solid var(--muted);border-radius:9px;padding:8px 11px;font-size:12.5px;line-height:1.55}
+  .colL .card{border-left-color:#8fa3c8}
+  .card b{font-size:13px}
+  .card .note{color:var(--muted);font-size:11px;margin-top:2px}
+  .card.new{border-left-color:var(--gap)}
+  .card.hit{border-left-color:var(--ok);background:#f4fbf7}
+  .card.fix{border-left-color:var(--trap);background:#fffaf7}
+  .card .tag{display:inline-block;font-size:10px;font-weight:800;padding:0 6px;border-radius:4px;margin-left:6px;vertical-align:1px}
+  .tag.builtin{background:#e8f0ff;color:#2b5fd9}
+  .tag.defer{background:#fdeaea;color:var(--gap)}
+  .tag.r{background:#e6f7f1;color:var(--type)}
+  .conn{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:4px 6px}
+  .conn .arrow{width:100%;height:0;border-top:2.5px solid var(--ink);position:relative}
+  .conn .arrow::after{content:"";position:absolute;right:-1px;top:-5.5px;border:5px solid transparent;border-left-color:var(--ink)}
+  .conn.dashed .arrow{border-top-style:dashed;border-top-color:var(--gap)}
+  .conn.dashed .arrow::after{border-left-color:var(--gap)}
+  .conn .lbl{position:absolute;bottom:calc(50% + 7px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:10.5px;font-weight:700;background:#fff;border:1px solid var(--line);border-radius:6px;padding:1px 8px;color:#33456e}
+  .conn .flags{position:absolute;top:calc(50% + 7px);left:50%;transform:translateX(-50%);white-space:nowrap;display:flex;gap:4px}
+  .flagline{font-size:10.5px;line-height:1.55;color:var(--muted);padding:2px 4px}
+  .flagline b{font-size:10px;color:#fff;border-radius:4px;padding:0 5px;margin-right:4px}
+  .flagline b.g{background:var(--gap)} .flagline b.c{background:var(--comp)} .flagline b.d{background:var(--dev)}
+  .flagline b.r{background:var(--rev)} .flagline b.k{background:var(--ok)} .flagline b.t{background:var(--trap)} .flagline b.x{background:var(--debt)}
+  .box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-top:16px}
+  .box h2{font-size:14px;margin-bottom:10px}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .cell{flex:1;min-width:250px;border-radius:10px;padding:10px 13px;font-size:11.5px;line-height:1.65}
+  .cell.c{background:#fff7e6;border:1px solid #ecd9a8} .cell.c b{color:#8a5a00}
+  .cell.t{background:var(--trap-bg);border:1px solid #eccfc5} .cell.t b{color:var(--trap)}
+  .cell.d{background:var(--debt-bg);border:1px solid #d7dade} .cell.d b{color:#374151}
+  table{width:100%;border-collapse:collapse;font-size:11.5px}
+  td,th{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+  th{background:#f0f4fb;font-size:11px}
+  .fx-old{color:#a04545} .fx-new{color:#1e6b45;font-weight:700}
+  footer{margin-top:16px;font-size:11.5px;color:var(--muted);line-height:1.7}
+</style>
+</head>
+<body>
+<div style="background:#fff;border:2px solid #a83279;border-radius:10px;padding:10px 16px;margin:12px 0;font-size:12.5px;line-height:1.7">
+<b style="color:#a83279">【2026-11-25 逐项甄别完成】</b>本文全部事实断言已逐条对改造前 semantica 源码与 demo 源码(Desktop\semantica_admin_ux(1).html,1262 行)取证,共 <b>78 条判定</b>,台账见 <a href="migration-audit-evidence.html"><b>docs/migration-audit-evidence.html</b></a>(表 A-F,每条带文件:行号)。结论:主体结论全部成立;不实 1 条(toast)、未复现/过宽 6 条、未复验 1 条(三值矛盾)——均已在正文就地标注;2 条文档滞后(R1/R2 落地)已声明。</div>
+<h1>三层迁移映射图 v3 · Demo → Semantica(全量新证据版)</h1>
+<div class="sub">证据基线:graphify 知识图谱(14,602 节点/33,921 边,AST+24 文档语义双通道)· CodeGraph 索引(1,172 文件/33,208 节点,explore 已验证)· 三份无先验盲读(demo 全脚本+CSS、explorer 前端全 src、explorer 后端 88 端点总表)。<b>本轮不依赖任何先前记忆,全部结论可按 file:line 回溯。</b></div>
+
+<div class="legend">
+  <span class="it"><span class="lg-line solid"></span>取代映射</span>
+  <span class="it"><span class="lg-line dash"></span>缺口:需新建</span>
+  <span class="it"><span class="lg-line thin"></span>原生命中:库能力与 demo 语义直接对应</span>
+  <span class="it"><span class="chip dev">偏移</span></span>
+  <span class="it"><span class="chip comp">补偿</span></span>
+  <span class="it"><span class="chip trap">坑</span>已验证陷阱</span>
+  <span class="it"><span class="chip debt">债</span>顺带修复清单</span>
+</div>
+
+<!-- 元层 -->
+<div class="band meta">
+  <div class="side">元 层</div>
+  <div class="colL">
+    <div class="colT">Demo 侧(盲读实证)</div>
+    <div class="card"><b>字段模板 fields[]:text/area/select+opts</b><div class="note">termKindChanged 按所选种类动态换表单段(L711)——模板改变表单结构的机制值得复刻</div></div>
+    <div class="card"><b>种类清单 class/rel(builtin)</b><span class="tag builtin">内置</span></div>
+    <div class="card"><b>调查四种类 rule/action/evidence/playbook</b><span class="tag defer">暂缓 P4</span><div class="note">盲读实证:初始 DATA 无任何 rule/action 词条(16 条全 class/rel)——"调查体系"首屏纯空模板,只证明表单机制,不承载业务</div></div>
+    <div class="card"><b>种类 CRUD + 模板编辑清洗词条</b><div class="note">builtin 只挡删除不挡改模板;模板删字段静默清洗词条 custom(L1118)</div></div>
+  </div>
+  <div class="conn">
+    <span class="lbl">字段模板 = 本体属性约束键</span><div class="arrow"></div>
+    <div class="flags"><span class="chip dev">偏移</span><span class="chip ok">原生命中</span></div>
+  </div>
+  <div class="colR">
+    <div class="colT">Semantica 侧(源码实证)</div>
+    <div class="card hit"><b>property dict 约束键(原生)</b><span class="tag r">已有</span><div class="note">required→minCount · one_of/enum→sh:in · pattern→正则 · cardinality→多值 · data range→sh:datatype;键→to_shacl→validate_graph(pyshacl,资源上限 env 可调:SEMANTICA_MAX_SHACL_TIMEOUT,ontology.py:142)→按 shape 渲染表单,全链有代码(约束键实证 generator:1154/1140-1143)</div></div>
+    <div class="card"><b>DomainOntologies:5 内置域模板 + register</b><span class="tag r">库已有</span><div class="note">无 REST 路由(P3 补 ×3);模板形状极简,前端需补 uri/label;preview 抓取已有 SSRF 防护(私网/环回/重定向逐跳复验)(实证 ontology.py:1187/1214/1249)</div></div>
+    <div class="card new"><b>规则仓库 + 动作注册表(P4)</b><span class="tag defer">缺仓库层</span><div class="note">Rule 全 JSON 化 + IF..THEN 解析器 + Assert(write_back→回写KG)/Retract/EmitEvent;规则仅存引擎内存 list,无 save/load/update/delete(实证 reasoner.py:380 + enrich.py:344-345 每次新建 Reasoner)</div></div>
+    <div class="flagline">
+      <b class="k">原生命中</b>模具→表单→数据三环全有原生实现;v1 独立 kinds store 设计废弃。<br>
+      <b class="d">偏移</b>模板即属性键位+SHACL;模板删字段同步清词条 → shape 更新后重放 validate。<br>
+      <b class="g">缺口</b>kinds 级 REST 无(P3 ×3);规则仓库/动作注册表(P4);控件顺序等 UI 元数据需扩展键约定。<br>
+      <b class="t">坑</b>命名硬校验(类 PascalCase/关系 camelCase 动词前缀)→ 表单内嵌 suggest_;URI 两套规范化不一致 → 统一走编码路径;_sanitize_uri 只转义尖括号 → UI 预消毒。
+    </div>
+  </div>
+</div>
+
+<!-- 类型层 -->
+<div class="band type">
+  <div class="side">类型层</div>
+  <div class="colL">
+    <div class="colT">Demo 侧(盲读实证)</div>
+    <div class="card"><b>词条 CRUD:name/kind 创建后不可改</b><div class="note">创建有 4-6 条校验;**编辑路径零校验**(空值静默回退)——不对称是反面教材,v3 要求创建/编辑对称走 SHACL</div></div>
+    <div class="card"><b>删除列出悬空引用但允许删</b><div class="note">渲染层存在性检查静默吞悬空引用——引用完整性交给防御</div></div>
+    <div class="card"><b>词条图渲染(触发链 rel='触发')</b></div>
+    <div class="card"><b>回收站 + localStorage</b><div class="note">恢复冲突处理:同名/同代号/同 ID 拒绝恢复</div></div>
+  </div>
+  <div class="conn">
+    <span class="lbl">dict 单元素操作 + diff 复用 propose</span><div class="arrow"></div>
+    <div class="flags"><span class="chip dev">偏移</span><span class="chip trap">坑</span></div>
+  </div>
+  <div class="colR">
+    <div class="colT">Semantica 侧(源码实证)</div>
+    <div class="card"><b>OntologyWorkspace 六 tab + draft/propose/approve/publish</b><span class="tag r">已有</span><div class="note">DiffDraft 11 字段【2026-11-25 甄别:类名实为 DraftDiff,ontology.py:451-462;impact:3246/3266】;propose 做 impact+SHACL 预校验;版本对比 compare_versions</div></div>
+    <div class="card fix"><b>必修①:editor→publish 流程断裂</b><span class="tag r">v3 新增</span><div class="note">"提交提案"按钮实际只 PATCH /draft 并 alert draft_id,发布在 VersionsTab 另一入口——三层 UI 必须打通编辑→提案→发布</div></div>
+    <div class="card fix"><b>必修②:individual 添加不进 diff</b><span class="tag r">v3 新增</span><div class="note">OntologyEditor 添加 individual 产生的节点不进 diff、保存即丢(OntologyEditor.tsx:367-376)</div></div>
+    <div class="card fix"><b>必修③:alignments 双重注册</b><span class="tag r">v3 新增</span><div class="note">GET/POST /api/ontology/alignments 各注册两次,后注册处理器不可达(ontology.py:2321 vs 3756)</div></div>
+    <div class="card new"><b>草稿持久化(P0)</b><span class="tag defer">内存态缺口</span><div class="note">drafts/proposals/registry 存 app.state 内存 dict,重启即丢;本体本身无持久化(仅 TTL 导出)→ sidecar JSON + export_owl 交换 + OntologyVersionManager SQLite 快照(两套 Manager 勿混用)</div></div>
+    <div class="flagline">
+      <b class="d">偏移</b>引擎无单元素 CRUD——路由层直接操作 ontology dict + diff_ontologies;即时生效=草稿层即时。<br>
+      <b class="c">补偿</b>草稿即时可见 toast;短名+URI tooltip;版本对比默认有(demo 无)。<br>
+      <b class="t">坑</b>publish 已把类/属性节点写进图(add_nodes:3509)→ **type 校验直接查图,无需注册表**;SHACL 预校验需 pyshacl;命名硬校验;207 Multi-Status=部分成功约定(前端广泛特判)。
+    </div>
+  </div>
+</div>
+
+<!-- 实例层 -->
+<div class="band inst">
+  <div class="side">实例层</div>
+  <div class="colL">
+    <div class="colT">Demo 侧(盲读实证)</div>
+    <div class="card"><b>实例 CRUD + 边 domain/range 校验</b><div class="note">submitEdge 校验起终点类型+同向查重(反向放行);边 id=E${Date.now()}</div></div>
+    <div class="card"><b>一跳邻域 + 90 节点扩图上限</b><div class="note">selectInst canvas&lt;90 才自动扩(L550);种子硬编码两个 ID——数据不可移植(反面教材)</div></div>
+    <div class="card"><b>回收站:删对象级联关系整体打包恢复</b><div class="note">盲读发现的 demo bug:恢复不清 hiddenEdges → 恢复后边不可见+统计双扣——retract/purge 原生方案天然规避</div></div>
+    <div class="card"><b>右侧面板编辑 + 自动保存</b><div class="note">saveLocal 每次操作落 localStorage;演示数据 91/95/120 三值矛盾(盲读 G#6)<span style="color:#c77d0a;font-weight:700">【v4 甄别 2026-11-25:未复验——现版 demo 未找到 91/95/120 三值,降级待查】</span></div></div>
+  </div>
+  <div class="conn">
+    <span class="lbl">收编既有写路径 + 薄路由委托</span><div class="arrow"></div>
+    <div class="flags"><span class="chip ok">原生命中</span><span class="chip trap">坑</span></div>
+  </div>
+  <div class="colR">
+    <div class="colT">Semantica 侧(源码实证)</div>
+    <div class="card hit"><b>ContextGraph 变更 API + 回调桥(原生)</b><span class="tag r">已有</span><div class="note">add_node/add_edge/apply_node_markdown(revision 乐观锁)/retract_node|edge(软删+墓碑)/purge(硬删)/state_at;retract 内部 _emit_mutation→WS 广播(CodeGraph 背书;【2026-11-25 甄别:实测生产调用 4 处 + tests 3 文件,「24」口径存疑】);session.add_node/add_edge 已处理锁+callback</div></div>
+    <div class="card hit"><b>前端 WS 已消费 ADD/UPDATE/ADD_EDGE</b><span class="tag r">已有</span><div class="note">GraphWorkspace.tsx:1920-1995——新路由写入后前端实时上图基本免费;**缺口:REMOVE/DELETE 事件前端无处理**(retract 后画布不消失)→ P1 前端补移除处理</div></div>
+    <div class="card fix"><b>必修:enrich/merge 端点绕锁绕回调</b><span class="tag r">v3 新增</span><div class="note">无锁直改 graph.edges/_adjacency/索引,不经 mutation_callback(无广播),仅 rebuild 索引——收编时必须加锁+走回调+补溯源</div></div>
+    <div class="card new"><b>薄路由 ×7 + subgraph + save(P1)</b><span class="tag defer">新建但薄</span><div class="note">POST/PATCH node(revision 令牌+type 查图校验)· POST edge(预检端点存在,防孤儿)· retract/purge · GET subgraph?anchor&depth · POST save;现状写路径仅 reason(apply_to_graph)/import/merge——无常规节点级 CRUD</div></div>
+    <div class="card"><b>ProvenanceManager SQLite+哈希链+PROV-O</b><span class="tag r">已有</span><div class="note">track_entity 支持 revision_type/supersedes(实证 manager.py:238/418/528);SEMANTICA_PROVENANCE_DB 共库;每次编辑落溯源(【R2 已补齐 meta 半边 2026-11-25:meta.py:33 _track + 11 写入点】)</div></div>
+    <div class="flagline">
+      <b class="k">原生命中</b>①变更 API+回调桥+前端 WS 消费三段全通;②retract/purge=回收站语义;③save_to_file↔load_from_file 唯一完整往返(原子写)。graphify 查询独立确认 GraphSession 无落盘方法。<br>
+      <b class="d">偏移</b>localStorage→服务端 JSON 写回(debounce+dirty);回收站墓碑不跨重启(load 清墓碑);活跃视图必须 find_active_nodes(软删仍被 find_nodes 计入)。<br>
+      <b class="g">缺口</b>subgraph 端点(数据量根源)+7 路由+save+**前端 REMOVE 处理**;全图按 stats 门控;后端全量内存会话=存储层规模另立项(诚实边界)。<br>
+      <b class="t">坑</b>add_node 覆盖无并发检查(仿 markdown sha256 revision);add_edge 脏 id 静默建 "entity" 孤儿(实证 context_graph.py:3202);edge_id 内容派生不唯一(#922,按 familyId);"Decision/decision" 大小写两套(实证 context_graph.py:3936 vs decisions.py:42);批量导入无事务;GraphBuilder 不用于编辑(全量重建+hash id 跨进程不稳)。
+    </div>
+  </div>
+</div>
+
+<!-- 契约 -->
+<div class="box">
+  <h2>衔接契约(三层共用 · 全部 semantica 原生)</h2>
+  <div class="row">
+    <div class="cell c"><b>① 数据契约</b><br>实例=ContextNode/ContextEdge(双时态);类型=ontology dict(classes/properties);模板=property 约束键;发布词条即图节点(publish add_nodes)——type 校验查图即可。</div>
+    <div class="cell c"><b>② 校验契约</b><br>约束键→to_shacl→validate_graph→shape 渲染表单;创建与编辑对称校验(demo 编辑零校验为反面教材)。</div>
+    <div class="cell c"><b>③ 溯源与持久化契约</b><br>每次编辑 track_entity(PROV-O/SQLite 哈希链);持久化=save_to_file(唯一往返)+本体 sidecar;GraphStore 仅可选发布;回收站墓碑不跨重启。</div>
+  </div>
+</div>
+
+<!-- 卫生债 -->
+<div class="box">
+  <h2>顺带修复清单(P5 卫生债 · 本轮盲读实证)</h2>
+  <div class="row">
+    <div class="cell d"><b>后端</b><br>/docs /redoc /openapi.json 无鉴权暴露;WS api_key 走 query param 进访问日志;GET /decisions 内部 999_999 全量后切片;/api/info name 硬编码"COWIN 知识图谱"与 FastAPI title 不一致;FALKORDB 占位 env 无消费者;docstring 与实现不符(broadcast 事件名/export_graph 不存在)。</div>
+    <div class="cell d"><b>前端</b><br>死代码:ProposalReview 无 import(实证)、旧 effectsPlugin 被 PhaseC 冒名顶替(index.ts as 重命名实证)、legendPlugin 导出未注册(实证);<s>DiffMerge 字段对比硬编码 mock</s><span style="color:#c77d0a;font-weight:700">【v4 甄别:未复现】</span>;KGOverview 度数仅前 2000 边"Simulate"(实证);landing"图谱模式 3"硬编码(实证);<s>sem-* 组件无样式定义</s><span style="color:#c77d0a;font-weight:700">【v4 甄别:过宽——sem-timeline-wrap 有样式定义】</span>;<s>浅色主题白字×3</s><span style="color:#c77d0a;font-weight:700">【v4 甄别:仅 1 处】</span>;<s>中英确认框混用</s><span style="color:#c77d0a;font-weight:700">【v4 甄别:未复现,样本全中文】</span>。(v4 甄别 2026-11-25)</div>
+    <div class="cell d"><b>demo 借鉴/反面</b><br>复刻:termKindChanged 模板驱动表单、90 扩图上限、整体打包恢复;反面:编辑零校验、hiddenEdges 不对称、种子硬编码、魔法数裸奔(90/40/6/900)、<s>toast 参数被忽略</s><span style="color:#d64545;font-weight:700">【v4 甄别 2026-11-25:不实——现版 demo toast(msg) L201-204 实际使用 msg 参数】</span>、renderStats 统计卡为从未渲染的死代码(HTML 无 #stats 元素)<span style="color:#2e8b57;font-weight:700">【v4 甄别 2026-11-25:属实——renderStats 查 #stats,全文 0 处】</span>。</div>
+  </div>
+</div>
+
+<!-- 修正记录 -->
+<div class="box">
+  <h2>v3 修正记录(对照 v2,全部来自本轮新证据)</h2>
+  <table>
+    <tr><th style="width:190px">条目</th><th>v2 说法</th><th>v3 经全量新证据后</th></tr>
+    <tr><td>实例写路径</td><td class="fx-old">"从零新建 7 端点"</td><td><span class="fx-new">写路径已部分存在(reason/merge/import/ontology load·create·refresh·publish);CRUD=薄路由委托 session 变更 API;**merge 端点绕锁绕回调必修**;前端 WS 消费已有,补 REMOVE 即可实时</span></td></tr>
+    <tr><td>type 校验数据源</td><td class="fx-old">"命中已发布词条(机制待定)"</td><td><span class="fx-new">publish 已把类/属性写进图(add_nodes:3509)——直接查图节点,零新增机制</span></td></tr>
+    <tr><td>类型层必修项</td><td class="fx-old">"dict CRUD+草稿持久化"</td><td><span class="fx-new">+3 必修:editor→publish 断裂打通、individual 不进 diff 保存即丢、alignments 双重注册不可达</span></td></tr>
+    <tr><td>回收站</td><td class="fx-new" style="text-decoration:none">v2 已定 retract/purge(维持)</td><td>CodeGraph 背书:retract_node【2026-11-25 甄别:实测 4 处生产调用 + 3 测试文件,「24」口径存疑】+_emit_mutation(软删也广播);demo 盲读反向证实其 hiddenEdges 自造方案有恢复失效 bug</td></tr>
+    <tr><td>demo rule/action 体系</td><td class="fx-old">"纯模板机制演示"</td><td>盲读实证:初始 DATA 无任何 rule/action 词条——只证明表单机制空跑,P4 定位不变但更明确</td></tr>
+    <tr><td>卫生债</td><td class="fx-old">未列</td><td><span class="fx-new">新增 P5:后端(docs 暴露/WS key 日志/999_999 切片)+前端(死代码/mock/无样式/白字)+demo 反面教材清单</span><span style="color:#a83279;font-weight:700">【v4 甄别 2026-11-25:逐条核验——mock/白字×3/中英混用 未复现已标注,toast 判不实,其余(Docs 暴露/key 日志/999_999/死代码/无样式部分)实证成立】</span></td></tr>
+  </table>
+</div>
+
+<footer>
+  v3 分期:P0 持久化(save 端点+本体 sidecar)· P1 实例层(subgraph+薄路由×7+前端 REMOVE+merge 修复+溯源)· P2 类型层(dict CRUD+草稿落盘+三必修+suggest)· P3 元层(约束键编辑器+shapes 表单+DomainOntologies REST)· P4 规则仓库+动作注册表 · P5 卫生债。<br>
+  证据基线:graphify 14,602 节点图谱+查询验证 · CodeGraph 33,208 节点索引+explore · 三份无先验盲读报告(demo 全脚本 250 行规格/前端全 src 260 行规格/后端 88 端点总表)· 全部结论带 file:line 可回溯。ast-grep 原生二进制被宿主机应用控制策略拦截(已记录,不影响主线)。
+</footer>
+</body>
+</html>

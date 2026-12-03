@@ -41,6 +41,27 @@ export const useConceptHierarchy = (schemeUri: string | undefined) => {
   });
 };
 
+const importFromOntology = async (): Promise<{ status: string; scheme: string; concepts: number }> => {
+  const res = await fetch('/api/vocabulary/import-from-ontology', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  if (!res.ok) throw new Error('Failed to import from ontology');
+  return res.json();
+};
+
+export const useImportFromOntology = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: importFromOntology,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vocabularies'] });
+      queryClient.invalidateQueries({ queryKey: ['hierarchy'] });
+    },
+  });
+};
+
 export const useImportVocabulary = () => {
   const queryClient = useQueryClient();
   return useMutation({

@@ -130,7 +130,11 @@ def _build_rdflib_graph(session: GraphSession) -> rdflib.Graph:
     # prevent denial-of-service via memory exhaustion.  Without this guard
     # an attacker can send concurrent SPARQL queries that each load ~1M
     # nodes/edges into rdflib Graph objects, consuming gigabytes of RAM.
-    nodes, total_nodes = session.get_nodes(skip=0, limit=_SPARQL_MAX_GRAPH_NODES + 1)
+    # K4-D4 收尾: SPARQL=全量历史口径(与画布活跃视图互补,回收站哲学一致);
+    # 此前不透传 include_inactive 导致「删掉的仍可查」的文档承诺落空
+    nodes, total_nodes = session.get_nodes(
+        skip=0, limit=_SPARQL_MAX_GRAPH_NODES + 1, include_inactive=True
+    )
     if len(nodes) > _SPARQL_MAX_GRAPH_NODES:
         raise ValueError(
             f"Graph has more than {_SPARQL_MAX_GRAPH_NODES:,} nodes. "

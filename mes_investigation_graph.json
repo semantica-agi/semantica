@@ -1,0 +1,1270 @@
+{
+  "graph_id": "mes-investigation",
+  "nodes": [
+    {
+      "id": "E002",
+      "type": "Equipment",
+      "properties": {
+        "状态": "IDLE",
+        "当前批次": "—",
+        "content": "E002"
+      }
+    },
+    {
+      "id": "E003",
+      "type": "Equipment",
+      "properties": {
+        "状态": "RUNNING",
+        "当前批次": "L006",
+        "content": "E003"
+      }
+    },
+    {
+      "id": "HE-L001-20261111T1030",
+      "type": "HoldEvent",
+      "properties": {
+        "类型": "UNKNOWN",
+        "原因": "Q-Time timeout detected",
+        "发起": "SYSTEM(SYSTEM)",
+        "生效": "2026-11-11T10:30:00+08:00",
+        "active": true,
+        "content": "HE-L001-20261111T1030"
+      }
+    },
+    {
+      "id": "HE-L002-20261111T0900",
+      "type": "HoldEvent",
+      "properties": {
+        "类型": "QUALITY",
+        "原因": "Quality inspection abnormal",
+        "发起": "SYSTEM(SYSTEM)",
+        "生效": "2026-11-11T09:00:00+08:00",
+        "active": true,
+        "content": "HE-L002-20261111T0900"
+      }
+    },
+    {
+      "id": "HE-L003-20261111T0800",
+      "type": "HoldEvent",
+      "properties": {
+        "类型": "UNKNOWN",
+        "原因": "System hold (cause unknown)",
+        "发起": "SYSTEM(SYSTEM)",
+        "生效": "2026-11-11T08:00:00+08:00",
+        "active": true,
+        "content": "HE-L003-20261111T0800"
+      }
+    },
+    {
+      "id": "HE-L006-20261111T1100",
+      "type": "HoldEvent",
+      "properties": {
+        "类型": "MANUAL",
+        "原因": "工程师目视异常判定暂停",
+        "发起": "张三(USER)",
+        "生效": "2026-11-11T11:00:00+08:00",
+        "active": true,
+        "content": "HE-L006-20261111T1100"
+      }
+    },
+    {
+      "id": "HE-L007-20261111T1000",
+      "type": "HoldEvent",
+      "properties": {
+        "类型": "UNKNOWN",
+        "原因": "System hold pending material confirmation",
+        "发起": "SYSTEM(SYSTEM)",
+        "生效": "2026-11-11T10:00:00+08:00",
+        "active": true,
+        "content": "HE-L007-20261111T1000"
+      }
+    },
+    {
+      "id": "L001",
+      "type": "Lot",
+      "properties": {
+        "content": "L001"
+      }
+    },
+    {
+      "id": "L001-OP01-20261111",
+      "type": "QualityResult",
+      "properties": {
+        "工序": "OP01",
+        "项目": "外观检测",
+        "结果": "PASS",
+        "值": "OK",
+        "content": "L001-OP01-20261111"
+      }
+    },
+    {
+      "id": "L001-OP02-20261111",
+      "type": "QualityResult",
+      "properties": {
+        "工序": "OP02",
+        "项目": "尺寸检测",
+        "结果": "PASS",
+        "值": "0.01mm",
+        "content": "L001-OP02-20261111"
+      }
+    },
+    {
+      "id": "L001-OP03-1",
+      "type": "TrackRecord",
+      "properties": {
+        "工序": "OP03",
+        "等待min": 130,
+        "设备": "E001",
+        "进站": "2026-11-11T08:10:00+08:00",
+        "出站": "2026-11-11T10:20:00+08:00",
+        "content": "L001-OP03-1"
+      }
+    },
+    {
+      "id": "L002",
+      "type": "Lot",
+      "properties": {
+        "状态": "HOLD",
+        "当前工序": "OP02",
+        "产品族": "P23",
+        "产线": "FAB1-L01",
+        "content": "L002"
+      }
+    },
+    {
+      "id": "L002-OP01-20261111",
+      "type": "QualityResult",
+      "properties": {
+        "工序": "OP01",
+        "项目": "外观检测",
+        "结果": "PASS",
+        "值": "OK",
+        "content": "L002-OP01-20261111"
+      }
+    },
+    {
+      "id": "L002-OP02-1",
+      "type": "TrackRecord",
+      "properties": {
+        "工序": "OP02",
+        "等待min": 135,
+        "设备": "E002",
+        "进站": "2026-11-11T06:00:00+08:00",
+        "出站": "2026-11-11T08:15:00+08:00",
+        "content": "L002-OP02-1"
+      }
+    },
+    {
+      "id": "L002-OP02-20261111",
+      "type": "QualityResult",
+      "properties": {
+        "工序": "OP02",
+        "项目": "尺寸检测",
+        "结果": "PASS",
+        "值": "0.02mm",
+        "content": "L002-OP02-20261111"
+      }
+    },
+    {
+      "id": "L003",
+      "type": "Lot",
+      "properties": {
+        "状态": "HOLD",
+        "当前工序": "OP02",
+        "产品族": "P23",
+        "产线": "FAB1-L01",
+        "content": "L003"
+      }
+    },
+    {
+      "id": "L003-OP02-20261111",
+      "type": "QualityResult",
+      "properties": {
+        "工序": "OP02",
+        "项目": "缺陷检测",
+        "结果": "PENDING",
+        "值": null,
+        "content": "L003-OP02-20261111"
+      }
+    },
+    {
+      "id": "L006",
+      "type": "Lot",
+      "properties": {
+        "状态": "HOLD",
+        "当前工序": "OP02",
+        "产品族": "P23",
+        "产线": "FAB1-L02",
+        "content": "L006"
+      }
+    },
+    {
+      "id": "L006-OP01-20261111",
+      "type": "QualityResult",
+      "properties": {
+        "工序": "OP01",
+        "项目": "外观检测",
+        "结果": "PASS",
+        "值": "OK",
+        "content": "L006-OP01-20261111"
+      }
+    },
+    {
+      "id": "L006-OP02-1",
+      "type": "TrackRecord",
+      "properties": {
+        "工序": "OP02",
+        "等待min": 45,
+        "设备": "E003",
+        "进站": "2026-11-11T09:00:00+08:00",
+        "出站": "2026-11-11T09:45:00+08:00",
+        "content": "L006-OP02-1"
+      }
+    },
+    {
+      "id": "L007",
+      "type": "Lot",
+      "properties": {
+        "状态": "MATERIAL_WAIT",
+        "当前工序": "OP02",
+        "产品族": "P23",
+        "产线": "FAB1-L02",
+        "content": "L007"
+      }
+    },
+    {
+      "id": "L007-OP01-20261111",
+      "type": "QualityResult",
+      "properties": {
+        "工序": "OP01",
+        "项目": "外观检测",
+        "结果": "PASS",
+        "值": "OK",
+        "content": "L007-OP01-20261111"
+      }
+    },
+    {
+      "id": "L007-OP02-1",
+      "type": "TrackRecord",
+      "properties": {
+        "工序": "OP02",
+        "等待min": 40,
+        "设备": "E003",
+        "进站": "2026-11-11T07:00:00+08:00",
+        "出站": "2026-11-11T07:40:00+08:00",
+        "content": "L007-OP02-1"
+      }
+    },
+    {
+      "id": "OP01",
+      "type": "Operation",
+      "properties": {
+        "工序": "OP01",
+        "content": "OP01"
+      }
+    },
+    {
+      "id": "OP02",
+      "type": "Operation",
+      "properties": {
+        "工序": "OP02",
+        "content": "OP02"
+      }
+    },
+    {
+      "id": "OP03",
+      "type": "Operation",
+      "properties": {
+        "工序": "OP03",
+        "content": "OP03"
+      }
+    },
+    {
+      "id": "QT-OP01-P23",
+      "type": "QTimeRule",
+      "properties": {
+        "工序": "OP01",
+        "阈值min": 240,
+        "产品族": "P23",
+        "content": "QT-OP01-P23"
+      }
+    },
+    {
+      "id": "QT-OP02-P23",
+      "type": "QTimeRule",
+      "properties": {
+        "工序": "OP02",
+        "阈值min": 120,
+        "产品族": "P23",
+        "content": "QT-OP02-P23"
+      }
+    },
+    {
+      "id": "QT-OP03-P23",
+      "type": "QTimeRule",
+      "properties": {
+        "工序": "OP03",
+        "阈值min": 120,
+        "产品族": "P23",
+        "content": "QT-OP03-P23"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology",
+      "type": "owl:Ontology",
+      "properties": {
+        "content": "MES/WMS 智能调查本体"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/Equipment",
+      "type": "owl:Class",
+      "properties": {
+        "rdfs:label": "设备(Equipment)",
+        "rdfs:comment": "加工设备,ID 形如 E\\d{3}。状态枚举:RUNNING/IDLE(正常)、DOWN/PM/SETUP(异常)。状态变迁历史保留,支持按时间点查询。真源:设备状态表。",
+        "class_name": "Equipment",
+        "content": "设备(Equipment) (Equipment)",
+        "meta_domain": "class"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/HAS_HOLD_EVENT",
+      "type": "owl:ObjectProperty",
+      "properties": {
+        "rdfs:label": "发生 HOLD 事件",
+        "rdfs:comment": "批次发生过 HOLD 事件(1:N)。关系属性:active(是否仍生效)、since(生效时刻)。调查语义:存在活动 HoldEvent → HOLD 类问题的直接对象。",
+        "property_name": "HAS_HOLD_EVENT",
+        "rdfs:domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+        "domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+        "rdfs:range": "http://cowintech.cn/ontologies/mes-investigation#ontology/HoldEvent",
+        "range": "http://cowintech.cn/ontologies/mes-investigation#ontology/HoldEvent",
+        "meta_domain": "rel",
+        "content": "发生 HOLD 事件 (HAS_HOLD_EVENT)"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/HAS_QUALITY_RESULT",
+      "type": "owl:ObjectProperty",
+      "properties": {
+        "rdfs:label": "有质量结果",
+        "rdfs:comment": "批次在某工序的质量检测结果。调查语义:QUALITY 候选原因的验证依据(前序全 PASS → 排除)。",
+        "property_name": "HAS_QUALITY_RESULT",
+        "content": "有质量结果 (HAS_QUALITY_RESULT)",
+        "rdfs:range": "http://cowintech.cn/ontologies/mes-investigation#ontology/QualityResult",
+        "range": "http://cowintech.cn/ontologies/mes-investigation#ontology/QualityResult",
+        "rdfs:domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+        "domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+        "meta_domain": "rel"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/HAS_TRACK_RECORD",
+      "type": "owl:ObjectProperty",
+      "properties": {
+        "rdfs:label": "有进出站记录",
+        "rdfs:comment": "批次的进出站留痕。关系属性:operation/in_time/out_time/wait_min/equipment。调查语义:PROCESS 方向佐证(wait_min)与实际加工设备反查。",
+        "property_name": "HAS_TRACK_RECORD",
+        "content": "有进出站记录 (HAS_TRACK_RECORD)",
+        "rdfs:range": "http://cowintech.cn/ontologies/mes-investigation#ontology/TrackRecord",
+        "range": "http://cowintech.cn/ontologies/mes-investigation#ontology/TrackRecord",
+        "rdfs:domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+        "domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+        "meta_domain": "rel"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/HoldEvent",
+      "type": "owl:Class",
+      "properties": {
+        "rdfs:label": "HOLD 事件(HoldEvent)",
+        "rdfs:comment": "批次被暂停的事件。属性:holdType(Q-TIME/QUALITY/EQUIPMENT/PROCESS/MATERIAL/MANUAL/UNKNOWN)、reason/reasonCode、initiator 与 initiatorType(USER/SYSTEM)、active、since。真源:MES HOLD 事件表。",
+        "class_name": "HoldEvent",
+        "content": "HOLD 事件(HoldEvent) (HoldEvent)",
+        "meta_domain": "class"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+      "type": "owl:Class",
+      "properties": {
+        "rdfs:label": "批次(Lot)",
+        "rdfs:comment": "晶圆制造批次。ID 规范 L\\d{3,5}(原始 ID 经规范化别名映射)。关键属性:状态(RUNNING/WAIT/HOLD/MATERIAL_WAIT/DONE)、当前工序、产品、产品族、产线。真源:MES lot 主表。",
+        "class_name": "Lot",
+        "content": "批次(Lot) (Lot)",
+        "meta_domain": "class"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/Operation",
+      "type": "owl:Class",
+      "properties": {
+        "rdfs:label": "工序(Operation)",
+        "rdfs:comment": "工艺路线上的工序节点,ID 形如 OP\\d{2,3}。在路线上以 seq 排序。真源:工艺路线主数据。",
+        "class_name": "Operation",
+        "content": "工序(Operation) (Operation)",
+        "meta_domain": "class"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/QTimeRule",
+      "type": "owl:Class",
+      "properties": {
+        "rdfs:label": "Q-Time 规则(QTimeRule)",
+        "rdfs:comment": "工序×产品族的等待时间阈值规则(如 QT-OP03-P23:OP03 工序、P23 产品族、阈值 120min)。真源:Q-Time 规则表。",
+        "class_name": "QTimeRule",
+        "content": "Q-Time 规则(QTimeRule) (QTimeRule)",
+        "meta_domain": "class"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/QualityResult",
+      "type": "owl:Class",
+      "properties": {
+        "rdfs:label": "质量结果(QualityResult)",
+        "rdfs:comment": "批次在某工序的检测结果,项目级记录,result ∈ PASS/FAIL/PENDING。真源:质量结果表。",
+        "class_name": "QualityResult",
+        "content": "质量结果(QualityResult) (QualityResult)",
+        "meta_domain": "class"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/RUNS_ON",
+      "type": "owl:ObjectProperty",
+      "properties": {
+        "rdfs:label": "运行于设备",
+        "rdfs:comment": "工序在该设备上执行(由跟踪记录的 (operation, equipment) 派生)。调查语义:设备方向验证的入口(EQUIPMENT 候选原因)。",
+        "property_name": "RUNS_ON",
+        "content": "运行于设备 (RUNS_ON)",
+        "rdfs:range": "http://cowintech.cn/ontologies/mes-investigation#ontology/Equipment",
+        "range": "http://cowintech.cn/ontologies/mes-investigation#ontology/Equipment",
+        "rdfs:domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Operation",
+        "domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Operation",
+        "meta_domain": "rel"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/SUBJECT_TO",
+      "type": "owl:ObjectProperty",
+      "properties": {
+        "rdfs:label": "受 Q-Time 规则约束",
+        "rdfs:comment": "批次在工序上受 Q-Time 规则约束。关系属性:operation。调查语义:Q-TIME 候选原因的验证入口(queryQTime 的规则来源)。",
+        "property_name": "SUBJECT_TO",
+        "content": "受 Q-Time 规则约束 (SUBJECT_TO)",
+        "rdfs:domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+        "domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+        "rdfs:range": "http://cowintech.cn/ontologies/mes-investigation#ontology/QTimeRule",
+        "range": "http://cowintech.cn/ontologies/mes-investigation#ontology/QTimeRule",
+        "meta_domain": "rel"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/TrackRecord",
+      "type": "owl:Class",
+      "properties": {
+        "rdfs:label": "进出站记录(TrackRecord)",
+        "rdfs:comment": "批次进出站留痕:in_time/out_time/wait_min=出站-进站,并关联实际加工设备 equipment。真源:跟踪记录表。",
+        "class_name": "TrackRecord",
+        "content": "进出站记录(TrackRecord) (TrackRecord)",
+        "meta_domain": "class"
+      }
+    },
+    {
+      "id": "http://cowintech.cn/ontologies/mes-investigation#ontology/WENT_THROUGH",
+      "type": "owl:ObjectProperty",
+      "properties": {
+        "rdfs:label": "经过工序",
+        "rdfs:comment": "批次按路线顺序经过工序(seq 为顺序号)。调查语义:提供工序遍历与上游工序定位。",
+        "property_name": "WENT_THROUGH",
+        "content": "经过工序 (WENT_THROUGH)",
+        "rdfs:domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+        "domain": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+        "rdfs:range": "http://cowintech.cn/ontologies/mes-investigation#ontology/Operation",
+        "range": "http://cowintech.cn/ontologies/mes-investigation#ontology/Operation",
+        "meta_domain": "rel"
+      }
+    },
+    {
+      "id": "http://www.w3.org/2002/07/owl#Ontology",
+      "type": "entity",
+      "properties": {
+        "content": "http://www.w3.org/2002/07/owl#Ontology"
+      }
+    },
+    {
+      "id": "Metformin",
+      "type": "entity",
+      "properties": {
+        "content": "Metformin"
+      }
+    },
+    {
+      "id": "Alzheimer's",
+      "type": "entity",
+      "properties": {
+        "content": "Alzheimer's"
+      }
+    },
+    {
+      "id": "E001",
+      "type": "Equipment",
+      "properties": {
+        "状态": "RUNNING",
+        "当前批次": "L001",
+        "content": "E001"
+      }
+    },
+    {
+      "id": "DEC-L001-001",
+      "type": "decision",
+      "properties": {
+        "category": "HOLD处置",
+        "scenario": "L001 批次 Q-Time 超限,触发阈值链告警",
+        "reasoning": "阈值链比对历史同工序批次:7 天窗口内同工序超限 2 次,判定为工序瓶颈而非偶发漂移",
+        "outcome": "执行加严抽检并复投全检",
+        "confidence": 0.85,
+        "timestamp": 1764200000.0,
+        "content": "L001 批次 HOLD 处置决策"
+      }
+    },
+    {
+      "id": "DEC-L002-001",
+      "type": "decision",
+      "properties": {
+        "category": "放行审批",
+        "scenario": "L002 批次留置测试合格,申请放行",
+        "reasoning": "QA 复核历史先例:同配方批次放行后无客诉记录,风险可控",
+        "outcome": "批准放行",
+        "confidence": 0.92,
+        "timestamp": 1764300000.0,
+        "content": "L002 批次放行审批决策"
+      }
+    },
+    {
+      "id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology",
+      "type": "skos:ConceptScheme",
+      "properties": {
+        "content": "MES/WMS 智能调查本体"
+      }
+    },
+    {
+      "id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/Equipment",
+      "type": "skos:Concept",
+      "properties": {
+        "content": "设备"
+      }
+    },
+    {
+      "id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/HoldEvent",
+      "type": "skos:Concept",
+      "properties": {
+        "content": "HOLD 事件"
+      }
+    },
+    {
+      "id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+      "type": "skos:Concept",
+      "properties": {
+        "content": "批次"
+      }
+    },
+    {
+      "id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/Operation",
+      "type": "skos:Concept",
+      "properties": {
+        "content": "工序"
+      }
+    },
+    {
+      "id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/QTimeRule",
+      "type": "skos:Concept",
+      "properties": {
+        "content": "Q-Time 规则"
+      }
+    },
+    {
+      "id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/QualityResult",
+      "type": "skos:Concept",
+      "properties": {
+        "content": "质量结果"
+      }
+    },
+    {
+      "id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/TrackRecord",
+      "type": "skos:Concept",
+      "properties": {
+        "content": "进出站记录"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "01c433b9-2e5b-51ba-b255-d0efba26d61d",
+      "familyId": "01c433b9-2e5b-51ba-b255-d0efba26d61d",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/WENT_THROUGH",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+      "type": "rdfs:domain",
+      "weight": 1.0,
+      "properties": {},
+      "valid_until": "2026-11-26T10:15:21.445484+00:00"
+    },
+    {
+      "id": "02397a65-06d6-560d-a32a-bae5a23652af",
+      "familyId": "02397a65-06d6-560d-a32a-bae5a23652af",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/HAS_HOLD_EVENT",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+      "type": "rdfs:domain",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "07189da1-0613-5183-8eaf-f8da63046332",
+      "familyId": "07189da1-0613-5183-8eaf-f8da63046332",
+      "source_id": "L001",
+      "target_id": "L001-OP01-20261111",
+      "type": "HAS_QUALITY_RESULT",
+      "weight": 1.0,
+      "properties": {
+        "operation": "OP01"
+      }
+    },
+    {
+      "id": "0f4b4465-a303-5ea7-b9e7-8e6c3af6e40a",
+      "familyId": "0f4b4465-a303-5ea7-b9e7-8e6c3af6e40a",
+      "source_id": "L003",
+      "target_id": "QT-OP02-P23",
+      "type": "SUBJECT_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "10e0797b-67d4-51ee-8b3d-e62297bd610a",
+      "familyId": "10e0797b-67d4-51ee-8b3d-e62297bd610a",
+      "source_id": "L001",
+      "target_id": "QT-OP01-P23",
+      "type": "SUBJECT_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "119cfb4a-e59e-5736-bae1-9660541492fa",
+      "familyId": "119cfb4a-e59e-5736-bae1-9660541492fa",
+      "source_id": "L001",
+      "target_id": "QT-OP02-P23",
+      "type": "SUBJECT_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "146876dd-9adf-5c7b-a50c-462818b2996b",
+      "familyId": "146876dd-9adf-5c7b-a50c-462818b2996b",
+      "source_id": "L003",
+      "target_id": "QT-OP01-P23",
+      "type": "SUBJECT_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "14afa80e-42fc-578f-9fad-64ccd41503aa",
+      "familyId": "14afa80e-42fc-578f-9fad-64ccd41503aa",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/WENT_THROUGH",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/Operation",
+      "type": "rdfs:range",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "1b5fe348-9010-5840-a3d6-e8e620eedb4c",
+      "familyId": "1b5fe348-9010-5840-a3d6-e8e620eedb4c",
+      "source_id": "L002",
+      "target_id": "L002-OP02-20261111",
+      "type": "HAS_QUALITY_RESULT",
+      "weight": 1.0,
+      "properties": {
+        "operation": "OP02"
+      }
+    },
+    {
+      "id": "1b95507c-8ba7-5f68-9b58-12c9abadaaaa",
+      "familyId": "1b95507c-8ba7-5f68-9b58-12c9abadaaaa",
+      "source_id": "OP02",
+      "target_id": "L002-OP02-1",
+      "type": "WENT_THROUGH_AT",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "2c8ddc49-ed87-57ec-aa32-7c7aeca583b7",
+      "familyId": "2c8ddc49-ed87-57ec-aa32-7c7aeca583b7",
+      "source_id": "L001",
+      "target_id": "OP03",
+      "type": "WENT_THROUGH",
+      "weight": 1.0,
+      "properties": {
+        "seq": 3
+      }
+    },
+    {
+      "id": "3b21df27-f8bf-50e2-9ce8-c0e157d30069",
+      "familyId": "3b21df27-f8bf-50e2-9ce8-c0e157d30069",
+      "source_id": "L002",
+      "target_id": "HE-L002-20261111T0900",
+      "type": "HAS_HOLD_EVENT",
+      "weight": 1.0,
+      "properties": {
+        "since": "2026-11-11T09:00:00+08:00"
+      }
+    },
+    {
+      "id": "492d9476-7897-57a3-b159-532ff451f089",
+      "familyId": "492d9476-7897-57a3-b159-532ff451f089",
+      "source_id": "OP02",
+      "target_id": "L006-OP02-1",
+      "type": "WENT_THROUGH_AT",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "530a4126-029e-5c61-835d-fa7c2f751a92",
+      "familyId": "530a4126-029e-5c61-835d-fa7c2f751a92",
+      "source_id": "L001",
+      "target_id": "L001-OP02-20261111",
+      "type": "HAS_QUALITY_RESULT",
+      "weight": 1.0,
+      "properties": {
+        "operation": "OP02"
+      }
+    },
+    {
+      "id": "54bf5523-2a39-56f1-b04e-2d1e117a1e33",
+      "familyId": "54bf5523-2a39-56f1-b04e-2d1e117a1e33",
+      "source_id": "L006",
+      "target_id": "QT-OP02-P23",
+      "type": "SUBJECT_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "54e785fb-a9b1-5458-80ff-5649149b75c2",
+      "familyId": "54e785fb-a9b1-5458-80ff-5649149b75c2",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/HAS_QUALITY_RESULT",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/QualityResult",
+      "type": "rdfs:range",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "5611f886-8e6c-5cbe-a659-d59b9e3d1506",
+      "familyId": "5611f886-8e6c-5cbe-a659-d59b9e3d1506",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/HAS_TRACK_RECORD",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/TrackRecord",
+      "type": "rdfs:range",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "573cbabc-fccc-5fe6-b46c-780519467bd8",
+      "familyId": "573cbabc-fccc-5fe6-b46c-780519467bd8",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/RUNS_ON",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/Equipment",
+      "type": "rdfs:range",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "7a0891c3-aed0-5930-add8-6c135c53abc0",
+      "familyId": "7a0891c3-aed0-5930-add8-6c135c53abc0",
+      "source_id": "L003",
+      "target_id": "HE-L003-20261111T0800",
+      "type": "HAS_HOLD_EVENT",
+      "weight": 1.0,
+      "properties": {
+        "since": "2026-11-11T08:00:00+08:00"
+      }
+    },
+    {
+      "id": "7d55d6e2-3888-572c-84bc-1db3d9bcbadc",
+      "familyId": "7d55d6e2-3888-572c-84bc-1db3d9bcbadc",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/HAS_QUALITY_RESULT",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+      "type": "rdfs:domain",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "84fdaa6d-334d-5b0b-a9cb-1f509387d1ac",
+      "familyId": "84fdaa6d-334d-5b0b-a9cb-1f509387d1ac",
+      "source_id": "L001",
+      "target_id": "OP02",
+      "type": "WENT_THROUGH",
+      "weight": 1.0,
+      "properties": {
+        "seq": 2
+      }
+    },
+    {
+      "id": "859d28ee-621e-5daf-a7f2-015456e8e8cd",
+      "familyId": "859d28ee-621e-5daf-a7f2-015456e8e8cd",
+      "source_id": "L003",
+      "target_id": "OP01",
+      "type": "WENT_THROUGH",
+      "weight": 1.0,
+      "properties": {
+        "seq": 1
+      }
+    },
+    {
+      "id": "85e2415e-2563-5284-8b91-4da8086a5eb7",
+      "familyId": "85e2415e-2563-5284-8b91-4da8086a5eb7",
+      "source_id": "OP02",
+      "target_id": "E003",
+      "type": "RUNS_ON",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "934cceb7-9e91-5dfe-ba3e-b8c7b7a6c2da",
+      "familyId": "934cceb7-9e91-5dfe-ba3e-b8c7b7a6c2da",
+      "source_id": "L006",
+      "target_id": "OP01",
+      "type": "WENT_THROUGH",
+      "weight": 1.0,
+      "properties": {
+        "seq": 1
+      }
+    },
+    {
+      "id": "969756bd-2260-55ed-8e88-7ef70a35c997",
+      "familyId": "969756bd-2260-55ed-8e88-7ef70a35c997",
+      "source_id": "L001",
+      "target_id": "OP01",
+      "type": "WENT_THROUGH",
+      "weight": 1.0,
+      "properties": {
+        "seq": 1
+      }
+    },
+    {
+      "id": "9875a03f-ecfa-5869-951c-fe641da66cb0",
+      "familyId": "9875a03f-ecfa-5869-951c-fe641da66cb0",
+      "source_id": "L007",
+      "target_id": "QT-OP01-P23",
+      "type": "SUBJECT_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "99408104-2874-501c-9e1f-0d03fd54e2d1",
+      "familyId": "99408104-2874-501c-9e1f-0d03fd54e2d1",
+      "source_id": "L002",
+      "target_id": "L002-OP02-1",
+      "type": "HAS_TRACK_RECORD",
+      "weight": 1.0,
+      "properties": {
+        "wait_min": 135
+      }
+    },
+    {
+      "id": "99a13f1c-0fa7-5b7d-aeb1-91877bbfbc67",
+      "familyId": "99a13f1c-0fa7-5b7d-aeb1-91877bbfbc67",
+      "source_id": "L007",
+      "target_id": "L007-OP02-1",
+      "type": "HAS_TRACK_RECORD",
+      "weight": 1.0,
+      "properties": {
+        "wait_min": 40
+      }
+    },
+    {
+      "id": "99f6c68f-4ede-57ae-ae94-344d0552f5fb",
+      "familyId": "99f6c68f-4ede-57ae-ae94-344d0552f5fb",
+      "source_id": "L001",
+      "target_id": "HE-L001-20261111T1030",
+      "type": "HAS_HOLD_EVENT",
+      "weight": 1.0,
+      "properties": {
+        "since": "2026-11-11T10:30:00+08:00"
+      }
+    },
+    {
+      "id": "9e3c617a-f3b9-5736-b530-5e14ce2dea7a",
+      "familyId": "9e3c617a-f3b9-5736-b530-5e14ce2dea7a",
+      "source_id": "OP02",
+      "target_id": "E002",
+      "type": "RUNS_ON",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "9f76ff72-246d-5850-8534-7486c8df76a8",
+      "familyId": "9f76ff72-246d-5850-8534-7486c8df76a8",
+      "source_id": "L006",
+      "target_id": "OP02",
+      "type": "WENT_THROUGH",
+      "weight": 1.0,
+      "properties": {
+        "seq": 2
+      }
+    },
+    {
+      "id": "a053f160-9618-52f1-afe7-9671bcc42a6f",
+      "familyId": "a053f160-9618-52f1-afe7-9671bcc42a6f",
+      "source_id": "L002",
+      "target_id": "QT-OP02-P23",
+      "type": "SUBJECT_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "a124b6b4-611d-55b7-9c0d-26dfa8178b4d",
+      "familyId": "a124b6b4-611d-55b7-9c0d-26dfa8178b4d",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/SUBJECT_TO",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+      "type": "rdfs:domain",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "a18d8fcb-742f-58d1-8d67-1aa1bb79e144",
+      "familyId": "a18d8fcb-742f-58d1-8d67-1aa1bb79e144",
+      "source_id": "L007",
+      "target_id": "QT-OP02-P23",
+      "type": "SUBJECT_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "a304094f-9a49-5c9e-8aad-e83653374bac",
+      "familyId": "a304094f-9a49-5c9e-8aad-e83653374bac",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/RUNS_ON",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/Operation",
+      "type": "rdfs:domain",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "a7911cf7-1c1f-569b-83e6-79be647098ee",
+      "familyId": "a7911cf7-1c1f-569b-83e6-79be647098ee",
+      "source_id": "OP03",
+      "target_id": "L001-OP03-1",
+      "type": "WENT_THROUGH_AT",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "af846036-59c8-5b44-89ab-a603488b95ae",
+      "familyId": "af846036-59c8-5b44-89ab-a603488b95ae",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/HAS_TRACK_RECORD",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+      "type": "rdfs:domain",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "afafe0fc-a0d1-5960-ab85-c9a312999a97",
+      "familyId": "afafe0fc-a0d1-5960-ab85-c9a312999a97",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/SUBJECT_TO",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/QTimeRule",
+      "type": "rdfs:range",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "b308a82d-c355-5093-8be6-723ec87510f5",
+      "familyId": "b308a82d-c355-5093-8be6-723ec87510f5",
+      "source_id": "L001",
+      "target_id": "L001-OP03-1",
+      "type": "HAS_TRACK_RECORD",
+      "weight": 1.0,
+      "properties": {
+        "wait_min": 130
+      }
+    },
+    {
+      "id": "bb7df268-04f1-5f7c-8ef8-bf6d347b8cfd",
+      "familyId": "bb7df268-04f1-5f7c-8ef8-bf6d347b8cfd",
+      "source_id": "L002",
+      "target_id": "QT-OP01-P23",
+      "type": "SUBJECT_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "bdff86fe-d0ff-531a-9ddc-b3e1def49d9c",
+      "familyId": "bdff86fe-d0ff-531a-9ddc-b3e1def49d9c",
+      "source_id": "L007",
+      "target_id": "HE-L007-20261111T1000",
+      "type": "HAS_HOLD_EVENT",
+      "weight": 1.0,
+      "properties": {
+        "since": "2026-11-11T10:00:00+08:00"
+      }
+    },
+    {
+      "id": "c011d067-5245-5333-a143-df599a3e65ee",
+      "familyId": "c011d067-5245-5333-a143-df599a3e65ee",
+      "source_id": "L006",
+      "target_id": "HE-L006-20261111T1100",
+      "type": "HAS_HOLD_EVENT",
+      "weight": 1.0,
+      "properties": {
+        "since": "2026-11-11T11:00:00+08:00"
+      }
+    },
+    {
+      "id": "c10942b7-7897-54d7-8480-2a8e2f583d2e",
+      "familyId": "c10942b7-7897-54d7-8480-2a8e2f583d2e",
+      "source_id": "L007",
+      "target_id": "OP02",
+      "type": "WENT_THROUGH",
+      "weight": 1.0,
+      "properties": {
+        "seq": 2
+      }
+    },
+    {
+      "id": "c52eb454-8957-5f0b-a265-8967ebd673b2",
+      "familyId": "c52eb454-8957-5f0b-a265-8967ebd673b2",
+      "source_id": "L002",
+      "target_id": "OP01",
+      "type": "WENT_THROUGH",
+      "weight": 1.0,
+      "properties": {
+        "seq": 1
+      }
+    },
+    {
+      "id": "ca0be042-6bfe-523b-93bf-343792557adb",
+      "familyId": "ca0be042-6bfe-523b-93bf-343792557adb",
+      "source_id": "L006",
+      "target_id": "QT-OP01-P23",
+      "type": "SUBJECT_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "cf02d2d7-7c32-5513-a7e2-5069a1f02b92",
+      "familyId": "cf02d2d7-7c32-5513-a7e2-5069a1f02b92",
+      "source_id": "L007",
+      "target_id": "L007-OP01-20261111",
+      "type": "HAS_QUALITY_RESULT",
+      "weight": 1.0,
+      "properties": {
+        "operation": "OP01"
+      }
+    },
+    {
+      "id": "d5bd61b2-1ced-575d-8f6e-d8bdacc70c3c",
+      "familyId": "d5bd61b2-1ced-575d-8f6e-d8bdacc70c3c",
+      "source_id": "OP02",
+      "target_id": "L007-OP02-1",
+      "type": "WENT_THROUGH_AT",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "dec26715-c017-5737-986a-6eab54e87400",
+      "familyId": "dec26715-c017-5737-986a-6eab54e87400",
+      "source_id": "L001",
+      "target_id": "QT-OP03-P23",
+      "type": "SUBJECT_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "e08c9c8d-6911-55a4-84b7-51598f60ea95",
+      "familyId": "e08c9c8d-6911-55a4-84b7-51598f60ea95",
+      "source_id": "L003",
+      "target_id": "OP02",
+      "type": "WENT_THROUGH",
+      "weight": 1.0,
+      "properties": {
+        "seq": 2
+      }
+    },
+    {
+      "id": "e3220fd4-df41-5133-8246-70acdb012c02",
+      "familyId": "e3220fd4-df41-5133-8246-70acdb012c02",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/HAS_HOLD_EVENT",
+      "target_id": "http://cowintech.cn/ontologies/mes-investigation#ontology/HoldEvent",
+      "type": "rdfs:range",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "e751636f-ad7c-59b1-80fd-38d8bca683ef",
+      "familyId": "e751636f-ad7c-59b1-80fd-38d8bca683ef",
+      "source_id": "L003",
+      "target_id": "L003-OP02-20261111",
+      "type": "HAS_QUALITY_RESULT",
+      "weight": 1.0,
+      "properties": {
+        "operation": "OP02"
+      }
+    },
+    {
+      "id": "ecb46bb0-474d-595b-9678-4596b7d3ce13",
+      "familyId": "ecb46bb0-474d-595b-9678-4596b7d3ce13",
+      "source_id": "L007",
+      "target_id": "OP01",
+      "type": "WENT_THROUGH",
+      "weight": 1.0,
+      "properties": {
+        "seq": 1
+      }
+    },
+    {
+      "id": "ed9f6f1b-7cd2-50b2-b257-596735cc5d7f",
+      "familyId": "ed9f6f1b-7cd2-50b2-b257-596735cc5d7f",
+      "source_id": "L002",
+      "target_id": "OP02",
+      "type": "WENT_THROUGH",
+      "weight": 1.0,
+      "properties": {
+        "seq": 2
+      }
+    },
+    {
+      "id": "ee5603ac-6fce-57b1-8686-b344a85139c3",
+      "familyId": "ee5603ac-6fce-57b1-8686-b344a85139c3",
+      "source_id": "L006",
+      "target_id": "L006-OP02-1",
+      "type": "HAS_TRACK_RECORD",
+      "weight": 1.0,
+      "properties": {
+        "wait_min": 45
+      }
+    },
+    {
+      "id": "ee5c1e74-f6fc-561d-bf0e-f8018746d590",
+      "familyId": "ee5c1e74-f6fc-561d-bf0e-f8018746d590",
+      "source_id": "L006",
+      "target_id": "L006-OP01-20261111",
+      "type": "HAS_QUALITY_RESULT",
+      "weight": 1.0,
+      "properties": {
+        "operation": "OP01"
+      }
+    },
+    {
+      "id": "f617c896-cacb-54e4-8548-3539556550ff",
+      "familyId": "f617c896-cacb-54e4-8548-3539556550ff",
+      "source_id": "L002",
+      "target_id": "L002-OP01-20261111",
+      "type": "HAS_QUALITY_RESULT",
+      "weight": 1.0,
+      "properties": {
+        "operation": "OP01"
+      }
+    },
+    {
+      "id": "77d2b0bd-e492-5dab-bad0-16736ad42c1e",
+      "familyId": "77d2b0bd-e492-5dab-bad0-16736ad42c1e",
+      "source_id": "http://cowintech.cn/ontologies/mes-investigation#ontology",
+      "target_id": "http://www.w3.org/2002/07/owl#Ontology",
+      "type": "rdf:type",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "aa6527e9-971d-5400-a48b-e7f13165f847",
+      "familyId": "aa6527e9-971d-5400-a48b-e7f13165f847",
+      "source_id": "DEC-L001-001",
+      "target_id": "L001",
+      "type": "APPLIED_TO",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "21ed859c-1224-5427-8e17-e22b710ad189",
+      "familyId": "21ed859c-1224-5427-8e17-e22b710ad189",
+      "source_id": "Metformin",
+      "target_id": "Alzheimer's",
+      "type": "candidate",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "d5750740-d932-5e22-ba5a-ec790ded971e",
+      "familyId": "d5750740-d932-5e22-ba5a-ec790ded971e",
+      "source_id": "OP03",
+      "target_id": "E001",
+      "type": "RUNS_ON",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "5f5b6181-7c67-541e-bba5-ff8c06256718",
+      "familyId": "5f5b6181-7c67-541e-bba5-ff8c06256718",
+      "source_id": "DEC-L001-001",
+      "target_id": "DEC-L002-001",
+      "type": "INFORMS",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "c6bbb16c-f3b5-5aae-8e3a-70f0ecc0d4d0",
+      "familyId": "c6bbb16c-f3b5-5aae-8e3a-70f0ecc0d4d0",
+      "source_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/Equipment",
+      "target_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology",
+      "type": "skos:inScheme",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "ef893b25-c9d1-5f64-8a5a-4e85ca668bc6",
+      "familyId": "ef893b25-c9d1-5f64-8a5a-4e85ca668bc6",
+      "source_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/HoldEvent",
+      "target_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology",
+      "type": "skos:inScheme",
+      "weight": 1.0,
+      "properties": {},
+      "valid_until": "2026-11-30T13:43:33.089787+00:00"
+    },
+    {
+      "id": "7845b818-e08e-5f99-8fb8-04c01ac15b10",
+      "familyId": "7845b818-e08e-5f99-8fb8-04c01ac15b10",
+      "source_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/Lot",
+      "target_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology",
+      "type": "skos:inScheme",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "f035f9d9-5d7c-5b64-a3a8-3e4e34238593",
+      "familyId": "f035f9d9-5d7c-5b64-a3a8-3e4e34238593",
+      "source_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/Operation",
+      "target_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology",
+      "type": "skos:inScheme",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "f71a1b45-6a0d-5750-86c7-5c50fb7573de",
+      "familyId": "f71a1b45-6a0d-5750-86c7-5c50fb7573de",
+      "source_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/QTimeRule",
+      "target_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology",
+      "type": "skos:inScheme",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "1aa0995b-8f9a-5f25-93a9-4469f18780e8",
+      "familyId": "1aa0995b-8f9a-5f25-93a9-4469f18780e8",
+      "source_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/QualityResult",
+      "target_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology",
+      "type": "skos:inScheme",
+      "weight": 1.0,
+      "properties": {}
+    },
+    {
+      "id": "259c93c0-e7d9-5281-9a64-70e0a43e6322",
+      "familyId": "259c93c0-e7d9-5281-9a64-70e0a43e6322",
+      "source_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology::concept/http://cowintech.cn/ontologies/mes-investigation#ontology/TrackRecord",
+      "target_id": "skos-scheme:http://cowintech.cn/ontologies/mes-investigation#ontology",
+      "type": "skos:inScheme",
+      "weight": 1.0,
+      "properties": {}
+    }
+  ],
+  "links": []
+}

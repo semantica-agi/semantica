@@ -341,6 +341,44 @@ async def get_provenance_lineage(
     )
 
 
+@router.get("/recent")
+async def recent_provenance(
+    limit: int = Query(100, ge=1, le=500),
+    session: GraphSession = Depends(get_session),
+):
+    """最近的全图审计记录(数据增强-注册表的持久化历史来源)。"""
+    import os
+
+    # 复刻 session.provenance_manager 懒初始化的兜底逻辑(session.py:210-219):
+    # env 未设置时存储默认落在图文件同目录的 provenance.db,且不回写属性。
+    db_path = getattr(session, "_provenance_storage_path", None)
+    if not db_path and session.source_path:
+        db_path = os.path.join(os.path.dirname(session.source_path), "provenance.db")
+    if not db_path:
+        return {"records": []}
+
+    def _read() -> list:
+        import sqlite3
+
+        conn = sqlite3.connect(db_path)
+        try:
+            cur = conn.execute(
+                "SELECT entity_id, revision_type, timestamp, agent_id FROM provenance "
+                "ORDER BY last_updated DESC LIMIT ?",
+                (limit,),
+            )
+            return [
+                {"entity_id": r[0] or "", "revision_type": r[1] or "",
+                 "timestamp": r[2] or "", "agent": r[3] or ""}
+                for r in cur.fetchall()
+            ]
+        finally:
+            conn.close()
+
+    records = await asyncio.to_thread(_read)
+    return {"records": records}
+
+
 @router.get("/report")
 async def export_provenance_report(
     node_id: str = Query(..., description="Node ID to export"),

@@ -102,7 +102,9 @@ export function KGOverviewTab() {
       const edgesRes = await fetch("/api/graph/edges?limit=2000");
       if (edgesRes.ok) {
         const edgesData = await edgesRes.json();
-        const edges: { source: string; target: string }[] = edgesData.edges ?? [];
+        // K6-M5: 统一闭窗谓词——未来时间窗不滤,仅已闭窗(软删)滤除
+        const windowClosed = (v?: string) => { if (!v) return false; const ts = new Date(v).getTime(); return Number.isNaN(ts) ? true : ts <= Date.now(); };
+        const edges: { source: string; target: string }[] = (edgesData.edges ?? []).filter((e: { valid_until?: string }) => !windowClosed(e.valid_until));
         const degreeMap: Record<string, number> = {};
         for (const edge of edges) {
           degreeMap[edge.source] = (degreeMap[edge.source] ?? 0) + 1;
@@ -159,7 +161,9 @@ export function KGOverviewTab() {
         const edgesRes = await fetch("/api/graph/edges?limit=2000");
         if (edgesRes.ok) {
           const edgesData = await edgesRes.json();
-          const edges: { source: string; target: string }[] = edgesData.edges ?? [];
+          // K6-M5: 统一闭窗谓词——未来时间窗不滤,仅已闭窗(软删)滤除
+        const windowClosed = (v?: string) => { if (!v) return false; const ts = new Date(v).getTime(); return Number.isNaN(ts) ? true : ts <= Date.now(); };
+        const edges: { source: string; target: string }[] = (edgesData.edges ?? []).filter((e: { valid_until?: string }) => !windowClosed(e.valid_until));
           const degreeMap: Record<string, number> = {};
           for (const edge of edges) {
             degreeMap[edge.source] = (degreeMap[edge.source] ?? 0) + 1;
@@ -224,7 +228,7 @@ export function KGOverviewTab() {
 
       <div className="ws-scroll" style={{ flex: 1, padding: "18px 22px", display: "flex", flexDirection: "column", gap: 16 }}>
         {/* Stat cards */}
-        <div className="ws-stat-grid ws-stat-grid--3">
+        <div className="ws-stat-grid ws-stat-grid--3" style={{ flexShrink: 0 }}>
           {statCards.map(({ label, value, color, sub }) => (
             <div key={label} className="ws-stat-card">
               <div className="ws-eyebrow" style={{ marginBottom: 6 }}>{label}</div>
@@ -236,7 +240,7 @@ export function KGOverviewTab() {
 
         {/* Type breakdowns */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-          <div className="ws-card" style={{ padding: "16px 18px", gap: 8, display: "flex", flexDirection: "column" }}>
+          <div className="ws-card" style={{ flexShrink: 0, padding: "16px 18px", gap: 8, display: "flex", flexDirection: "column" }}>
             <div className="ws-eyebrow" style={{ marginBottom: 4 }}>节点类型分布</div>
             {loading ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -251,7 +255,7 @@ export function KGOverviewTab() {
             )}
           </div>
 
-          <div className="ws-card" style={{ padding: "16px 18px", gap: 8, display: "flex", flexDirection: "column" }}>
+          <div className="ws-card" style={{ flexShrink: 0, padding: "16px 18px", gap: 8, display: "flex", flexDirection: "column" }}>
             <div className="ws-eyebrow" style={{ marginBottom: 4 }}>边类型分布</div>
             {loading ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -269,7 +273,7 @@ export function KGOverviewTab() {
 
         {/* Top connected nodes */}
         {topNodes.length > 0 && (
-          <div className="ws-card" style={{ padding: "16px 18px" }}>
+          <div className="ws-card" style={{ flexShrink: 0, padding: "16px 18px" }}>
             <div className="ws-eyebrow" style={{ marginBottom: 12 }}>连接最多的节点（按度数）</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
               {topNodes.map(({ node, neighborCount }, rank) => (

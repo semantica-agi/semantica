@@ -4,9 +4,9 @@
  * Document Registry — a live, filterable chronological audit log of every
  * KG / Ontology mutation that occurred in this session.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ClipboardList, Filter, Trash2, ChevronDown, ChevronRight } from "lucide-react";
-import { useRegistry, clearRegistry, type RegistryEntryOp } from "../../store/registryStore";
+import { useRegistry, clearRegistry, seedFromHistory, type RegistryEntryOp } from "../../store/registryStore";
 
 const OP_META: Record<
   RegistryEntryOp,
@@ -18,13 +18,16 @@ const OP_META: Record<
   "add-node":   { label: "添加节点",     color: "#2ba471", bg: "rgba(43, 164, 113,0.12)",  border: "rgba(43, 164, 113,0.28)" },
   "update-node": { label: "更新节点",  color: "#0052d9", bg: "rgba(0, 82, 217,0.10)", border: "rgba(0, 82, 217,0.24)" },
   "add-edge":   { label: "添加边",     color: "#2ba471", bg: "rgba(43, 164, 113,0.10)",  border: "rgba(43, 164, 113,0.22)" },
+  "remove-node": { label: "移除节点",  color: "#d54941", bg: "rgba(213, 73, 65,0.10)", border: "rgba(213, 73, 65,0.24)" },
+  "remove-edge": { label: "移除边",   color: "#d54941", bg: "rgba(213, 73, 65,0.10)", border: "rgba(213, 73, 65,0.24)" },
+  "save":        { label: "保存落盘", color: "#0052d9", bg: "rgba(0, 82, 217,0.10)", border: "rgba(0, 82, 217,0.24)" },
   delete:       { label: "删除",       color: "#d54941", bg: "rgba(213, 73, 65,0.12)", border: "rgba(213, 73, 65,0.28)" },
   infer:        { label: "推断",        color: "#5e3ab8", bg: "rgba(123, 83, 216,0.12)", border: "rgba(123, 83, 216,0.28)" },
   "vocab-import": { label: "词汇",      color: "#0052d9", bg: "rgba(0, 82, 217,0.12)", border: "rgba(0, 82, 217,0.28)" },
 };
 
 const ALL_OPS: (RegistryEntryOp | "all")[] = [
-  "all", "import", "export", "merge", "add-node", "update-node", "add-edge", "infer", "delete", "vocab-import",
+  "all", "import", "export", "merge", "add-node", "update-node", "add-edge", "remove-node", "remove-edge", "save", "infer", "delete", "vocab-import",
 ];
 
 function formatTimestamp(date: Date): string {
@@ -97,6 +100,7 @@ function EntryRow({ entry }: { entry: ReturnType<typeof useRegistry>[number] }) 
 export function RegistryTab() {
   const entries = useRegistry();
   const [activeFilter, setActiveFilter] = useState<RegistryEntryOp | "all">("all");
+  useEffect(() => { void seedFromHistory(); }, []);
 
   const filtered = activeFilter === "all"
     ? entries
@@ -195,7 +199,7 @@ const shellStyle: React.CSSProperties = {
   flexDirection: "column",
   width: "100%",
   height: "100%",
-  background: "#eeeeee",
+  background: "transparent",
   overflow: "hidden",
 };
 

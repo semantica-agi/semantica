@@ -1118,15 +1118,15 @@ function resolveNodeCoreScale(
       case "hovered":
         return 0.32 + presenceBoost * 0.08;
       case "path":
-        return 0.28 + presenceBoost * 0.07;
+        return 0.6 + presenceBoost * 0.1;
       case "neighbor":
-        return 0.2 + presenceBoost * 0.06;
+        return 0.55 + presenceBoost * 0.1;
       case "muted":
       case "inactive":
-        return 0.08 + presenceBoost * 0.03;
+        return 0.2 + presenceBoost * 0.05;
       case "default":
       default:
-        return 0.16 + presenceBoost * 0.08;
+        return 0.6 + presenceBoost * 0.15;
     }
   }
 
@@ -1138,13 +1138,13 @@ function resolveNodeCoreScale(
     case "path":
       return 0.44;
     case "neighbor":
-      return 0.3;
+      return 0.7;
     case "muted":
     case "inactive":
-      return 0.1;
+      return 0.22;
     case "default":
     default:
-      return zoomTier === "structure" ? 0.22 : 0.28;
+      return zoomTier === "structure" ? 0.75 : 0.8;
   }
 }
 

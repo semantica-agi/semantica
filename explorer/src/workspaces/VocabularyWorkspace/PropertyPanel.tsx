@@ -42,7 +42,7 @@ export function PropertyPanel({ concept }: PropertyPanelProps) {
             SKOS 概念
           </span>
         </div>
-        <h2 style={{ margin: 0, color: '#fff', fontSize: 22, fontWeight: 700, wordBreak: 'break-word' }}>
+        <h2 style={{ margin: 0, color: 'rgba(0, 0, 0, 0.9)', fontSize: 22, fontWeight: 700, wordBreak: 'break-word' }}>
           {concept.pref_label}
         </h2>
       </div>

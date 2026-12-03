@@ -192,14 +192,14 @@ export function ShaclStudio({ onJumpToNode }: ShaclStudioProps) {
   return (
     <div style={pageStyle}>
       <section style={heroStyle}>
-        <div>
-          <div style={kickerStyle}><Shield size={14} /> SHACL 工作室</div>
-          <h2 style={titleStyle}>生成、编辑并校验形状</h2>
-          <p style={textStyle}>
-            根据本体结构创建严格的 SHACL Turtle，检查形状目标，
-            运行校验，并从违规项跳转回图谱。
-          </p>
-        </div>
+        <h2 style={titleStyle}>
+          <Shield size={15} color="#1f7a4d" />
+          SHACL 工作室
+        </h2>
+        <p style={textStyle}>
+          根据本体结构创建严格的 SHACL Turtle，检查形状目标，
+          运行校验，并从违规项跳转回图谱。
+        </p>
         <div style={selectorShellStyle}>
           <label style={labelStyle}>本体</label>
           <select style={inputStyle} value={selectedUri} onChange={(event) => setSelectedUri(event.target.value)}>
@@ -292,7 +292,7 @@ export function ShaclStudio({ onJumpToNode }: ShaclStudioProps) {
         </section>
       </div>
 
-      <section style={cardStyle}>
+      <section style={{ ...cardStyle, flexShrink: 0 }}>
         <div style={panelHeaderStyle}>
           <h3 style={sectionTitleStyle}>校验报告</h3>
           {validation ? <span style={validationBadgeStyle(validation.status, validation.conforms)}>{validation.status}{validation.conforms ? " · 符合" : ""}</span> : null}
@@ -335,20 +335,19 @@ function validationBadgeStyle(status: string, conforms: boolean): CSSProperties 
 }
 
 const pageStyle: CSSProperties = { height: "100%", overflow: "auto", padding: 22, display: "flex", flexDirection: "column", gap: 16 };
-const heroStyle: CSSProperties = { display: "flex", justifyContent: "space-between", gap: 18, padding: 22, border: "1px solid rgba(54, 110, 244,0.12)", borderRadius: 22, background: "linear-gradient(135deg, rgba(255, 255, 255,0.94), rgba(255, 255, 255,0.9))" };
-const kickerStyle: CSSProperties = { display: "inline-flex", gap: 8, alignItems: "center", color: "#1f7a4d", fontSize: 11, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase" };
-const titleStyle: CSSProperties = { margin: "8px 0", color: "rgba(0, 0, 0, 0.9)", fontSize: 26, letterSpacing: "-0.04em" };
-const textStyle: CSSProperties = { margin: 0, color: "rgba(0, 0, 0, 0.6)", lineHeight: 1.6, maxWidth: 680 };
-const selectorShellStyle: CSSProperties = { minWidth: 320 };
-const labelStyle: CSSProperties = { display: "block", color: "rgba(0, 0, 0, 0.6)", fontSize: 11, fontWeight: 800, margin: "0 0 6px", textTransform: "uppercase", letterSpacing: "0.08em" };
+const heroStyle: CSSProperties = { display: "flex", alignItems: "baseline", gap: 12, padding: "12px 18px", border: "1px solid rgba(54, 110, 244,0.12)", borderRadius: 16, background: "linear-gradient(135deg, rgba(255, 255, 255,0.94), rgba(255, 255, 255,0.9))", flexWrap: "wrap" };
+const titleStyle: CSSProperties = { margin: 0, display: "inline-flex", alignItems: "center", gap: 7, color: "rgba(0, 0, 0, 0.9)", fontSize: 17, letterSpacing: "-0.02em", whiteSpace: "nowrap" };
+const textStyle: CSSProperties = { margin: 0, color: "rgba(0, 0, 0, 0.6)", lineHeight: 1.5, fontSize: 12.5 };
+const selectorShellStyle: CSSProperties = { minWidth: 320, display: "flex", alignItems: "center", gap: 10, marginLeft: "auto" };
+const labelStyle: CSSProperties = { color: "rgba(0, 0, 0, 0.6)", fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.08em", whiteSpace: "nowrap" };
 const inputStyle: CSSProperties = { width: "100%", boxSizing: "border-box", border: "1px solid rgba(54, 110, 244,0.14)", borderRadius: 12, padding: "10px 12px", background: "rgba(255, 255, 255,0.8)", color: "rgba(0, 0, 0, 0.9)" };
-const gridStyle: CSSProperties = { display: "grid", gridTemplateColumns: "360px minmax(0, 1fr)", gap: 16, minHeight: 560 };
+const gridStyle: CSSProperties = { display: "grid", gridTemplateColumns: "clamp(280px, 24vw, 360px) minmax(0, 1fr)", gap: 16, minHeight: 560, flexShrink: 0 };
 const cardStyle: CSSProperties = { padding: 18, border: "1px solid rgba(54, 110, 244,0.12)", borderRadius: 20, background: "rgba(255, 255, 255,0.78)" };
 const editorShellStyle: CSSProperties = { ...cardStyle, display: "flex", flexDirection: "column", minHeight: 560 };
 const panelHeaderStyle: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 12 };
 const sectionTitleStyle: CSSProperties = { margin: 0, color: "rgba(0, 0, 0, 0.9)", fontSize: 16 };
 const countBadgeStyle: CSSProperties = { color: "#1f7a4d", border: "1px solid rgba(0, 82, 217,0.2)", borderRadius: 999, padding: "4px 9px", fontSize: 11, fontWeight: 900 };
-const shapeListStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 10 };
+const shapeListStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 10, maxHeight: 560, overflowY: "auto", paddingRight: 4 };
 const shapeGroupStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 6 };
 const shapeTargetStyle: CSSProperties = { color: "rgba(0, 0, 0, 0.6)", fontSize: 11, fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.08em" };
 const shapeRowStyle: CSSProperties = { display: "grid", gridTemplateColumns: "18px 1fr auto", gap: 10, padding: 10, borderRadius: 14, background: "rgba(0, 0, 0, 0.03)", border: "1px solid rgba(54, 110, 244,0.08)" };

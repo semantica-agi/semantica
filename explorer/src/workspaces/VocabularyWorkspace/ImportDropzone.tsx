@@ -51,10 +51,10 @@ export const ImportDropzone: React.FC = () => {
       <div
         {...getRootProps()}
         style={{
-          border: `2px dashed ${isDragActive ? '#0052d9' : 'rgba(0, 82, 217,0.25)'}`,
-          backgroundColor: isDragActive ? 'rgba(0, 82, 217,0.06)' : 'rgba(0,0,0,0.2)',
+          border: `1.5px dashed ${isDragActive ? '#0052d9' : 'rgba(0, 82, 217,0.25)'}`,
+          backgroundColor: isDragActive ? 'rgba(0, 82, 217,0.08)' : 'rgba(0, 82, 217,0.02)',
           borderRadius: 8,
-          padding: '16px 12px',
+          padding: '12px 12px',
           textAlign: 'center',
           cursor: 'pointer',
           transition: 'all 0.2s ease',

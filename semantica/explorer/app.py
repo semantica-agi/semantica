@@ -119,13 +119,25 @@ def create_app(
         app.state.agent_memory = agent_memory
         app.state.markdown_resources = markdown_resources
         install_mutation_bridge(app, active_session)
+        # P0: restore ontology admin state (drafts/proposals/registry) from the
+        # sidecar next to the graph file. Must run after app.state.session is
+        # set — the sidecar path is derived from the session's source file.
+        load_ontology_state(app)
+        from .routes.meta import load_domain_templates
+        load_domain_templates(app)
         yield
 
+    # P5: interactive API docs are an unauthenticated attack surface — off by
+    # default, opt back in with SEMANTICA_ENABLE_DOCS=true for development.
+    enable_docs = os.environ.get("SEMANTICA_ENABLE_DOCS", "").strip().lower() == "true"
     app = FastAPI(
         title="Semantica Knowledge Explorer",
         description="Interactive dashboard API for exploring Semantica knowledge graphs.",
         version=__version__,
         lifespan=lifespan,
+        docs_url="/docs" if enable_docs else None,
+        redoc_url="/redoc" if enable_docs else None,
+        openapi_url="/openapi.json" if enable_docs else None,
     )
 
     app.state.explorer_settings = settings
@@ -171,16 +183,26 @@ def create_app(
     from .routes.enrich import router as enrich_router
     from .routes.export_import import router as export_import_router
     from .routes.graph import router as graph_router
+    from .routes.instances import router as instances_router
     from .routes.markdown import router as markdown_router
     from .routes.memories import router as memories_router
+    from .routes.meta import router as meta_router
     from .routes.ontology import router as ontology_router
+    from .routes.persistence import (
+        router as persistence_router,
+        ontology_autosave,
+        load_ontology_state,
+    )
     from .routes.provenance import router as provenance_router
+    from .routes.rules import router as rules_router
     from .routes.sparql import router as sparql_router
+    from .routes.recycle import router as recycle_router
     from .routes.temporal import router as temporal_router
     from .routes.vocabulary import router as vocabulary_router
 
     _auth = [Depends(require_auth)]
     app.include_router(graph_router, dependencies=_auth)
+    app.include_router(instances_router, dependencies=_auth)
     app.include_router(analytics_router, dependencies=_auth)
     app.include_router(decisions_router, dependencies=_auth)
     app.include_router(temporal_router, dependencies=_auth)
@@ -188,11 +210,15 @@ def create_app(
     app.include_router(export_import_router, dependencies=_auth)
     app.include_router(markdown_router, dependencies=_auth)
     app.include_router(memories_router, dependencies=_auth)
+    app.include_router(meta_router, dependencies=_auth)
     app.include_router(annotations_router, dependencies=_auth)
     app.include_router(sparql_router, dependencies=_auth)
+    app.include_router(recycle_router, dependencies=_auth)
     app.include_router(provenance_router, dependencies=_auth)
     app.include_router(vocabulary_router, dependencies=_auth)
-    app.include_router(ontology_router, dependencies=_auth)
+    app.include_router(ontology_router, dependencies=[Depends(require_auth), Depends(ontology_autosave)])
+    app.include_router(persistence_router, dependencies=_auth)
+    app.include_router(rules_router, dependencies=_auth)
 
     install_graph_updates_websocket(app, settings["allowed_origins"])
 
@@ -230,7 +256,7 @@ def create_app(
     @app.get("/api/info")
     async def info():
         return {
-            "name": "COWIN 知识图谱",
+            "name": "Semantica Knowledge Explorer",
             "version": __version__,
             "status": "active",
             "capabilities": explorer_capabilities(agent_memory),

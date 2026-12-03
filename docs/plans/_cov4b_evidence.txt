@@ -1,0 +1,26 @@
+## 批2 补测:create(namespace)+ 级联
+[PASS] POST /api/ontology/create -> 200 (期望 200) create scratch 模式 
+[FAIL] GET /api/ontology/graph?uri=http://x/cov-onto2#ontology -> 404 (期望 200) graph cov-onto2 Ontology not found in registry.
+[FAIL] PATCH /api/ontology/http://x/cov-onto2#ontology/toggle -> 405 (期望 200) toggle 禁用 Method Not Allowed
+[PASS] GET /api/ontology/registry -> 200 (期望 200) registry 看禁用状态 
+  toggle 后 status: draft(如实记录)
+[FAIL] PATCH /api/ontology/http://x/cov-onto2#ontology/toggle -> 405 (期望 200) toggle 恢复 Method Not Allowed
+[FAIL] POST /api/ontology/http://x/cov-onto2#ontology/refresh -> 405 (期望 200) refresh Method Not Allowed
+[PASS] GET /api/ontology/versions/http://x/cov-onto2#ontology -> 200 (期望 200) versions cov-onto2 
+  compare 跳过:版本数 0(如实记录)
+[FAIL] DELETE /api/ontology/http://x/cov-onto2#ontology -> 404 (期望 200) DELETE cov-onto2 注册 Ontology not found in registry.
+## 批3 补测:causal-distance / markdown frontmatter
+[FAIL] GET /api/decisions/causal-distance?source=COV-DEC-1&target=L001 -> 200 (期望 404) causal-distance(source/target;决策节点已清理,404 合理) None
+[PASS] PUT /api/markdown/context-node/L001 -> 422 (期望 422) markdown PUT 旧 revision → 422 冲突保护 
+[PASS] GET /api/markdown/context-node/L001 -> 200 (期望 200) markdown GET 拿当前 revision 
+[FAIL] PUT /api/markdown/context-node/L001 -> 422 (期望 200) markdown PUT(frontmatter+当前 revision) {'code': 'invalid_markdown_frontmatter', 'message': "Invalid Markdown frontmatter in node 'L001': 'id' must be a non-empty string."}
+[PASS] GET /api/markdown/context-node/L001 -> 200 (期望 200) 回读 
+  回读 body 含 COV: False
+[FAIL] PUT /api/markdown/context-node/L001 -> 422 (期望 200) markdown 恢复 {'code': 'invalid_markdown_frontmatter', 'message': "Invalid Markdown frontmatter in node 'L001': 'id' must be a non-empty string."}
+## 批4 补测:import 幂等(boundary 一致)
+[PASS] POST /api/import -> 200 (期望 200) 首次导入 
+[PASS] POST /api/import -> 200 (期望 200) 二次导入(幂等) 
+  一次 nodes_added=1, 二次 nodes_added=1(幂等=False)
+[PASS] DELETE /api/instances/node/COV-IMP-2 -> 200 (期望 200) 清理 COV-IMP-2 
+
+== 批2-4补测汇总: PASS=9 FAIL=8 ==

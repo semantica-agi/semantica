@@ -100,3 +100,49 @@ test("readOntologyUrlState with no argument reads live URL state", () => {
     assert.equal(hasOntologyUrlState(), true);
   });
 });
+
+// ── F2 跨层聚焦参数(focusKind/focusType):互斥、可消费、特殊字符 round-trip ──
+import {
+  applyFocusKind,
+  applyFocusType,
+  consumeFocus,
+  parseFocusState,
+} from "../src/workspaces/OntologyWorkspace/ontologyUrlState";
+
+test("focus params parse individually and stay absent when unset", () => {
+  assert.deepEqual(parseFocusState("?focusKind=设备"), { focusKind: "设备" });
+  assert.deepEqual(parseFocusState("?focusType=http://x.test#Lot"), { focusType: "http://x.test#Lot" });
+  assert.deepEqual(parseFocusState("?other=1"), {});
+});
+
+test("applyFocusKind clears a stale focusType (mutual exclusion, last write wins)", () => {
+  const seeded = applyFocusType("", "http://x.test#Lot");
+  const search = applyFocusKind(seeded, "设备");
+  assert.deepEqual(parseFocusState(search), { focusKind: "设备" });
+});
+
+test("applyFocusType clears a stale focusKind", () => {
+  const seeded = applyFocusKind("", "设备");
+  const search = applyFocusType(seeded, "http://x.test#Lot");
+  assert.deepEqual(parseFocusState(search), { focusType: "http://x.test#Lot" });
+});
+
+test("consumeFocus drops only the focus param and keeps ontologyTab plus unrelated params", () => {
+  const seeded = applyFocusKind("?ontologyTab=terms&keep=1", "设备");
+  const consumed = consumeFocus(seeded, "focusKind");
+  const parsed = new URLSearchParams(consumed);
+  assert.equal(parsed.get("focusKind"), null);
+  assert.equal(parsed.get("ontologyTab"), "terms");
+  assert.equal(parsed.get("keep"), "1");
+});
+
+test("focus values containing #, / and CJK round-trip through URLSearchParams", () => {
+  const uri = "http://cowintech.cn/ontologies/mes-investigation#ontology/Equipment";
+  const search = applyFocusType("", uri);
+  assert.equal(parseFocusState(search).focusType, uri);
+});
+
+test("consuming an absent focus param leaves the search parseable and empty of it", () => {
+  const consumed = consumeFocus("?ontologyTab=terms", "focusType");
+  assert.deepEqual(parseFocusState(consumed), {});
+});

@@ -1,4 +1,4 @@
-﻿"""
+"""
 Graph routes for explorer node, edge, path, and search APIs.
 """
 
@@ -6,11 +6,12 @@ import asyncio
 import logging
 import time
 from enum import Enum
-from typing import Any, List, Optional
-
-logger = logging.getLogger(__name__)
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 from ...utils.helpers import classify_path_distance
 from ..dependencies import get_session
@@ -106,6 +107,7 @@ async def list_nodes(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=5000),
     cursor: Optional[str] = Query(None, description="Opaque cursor for forward pagination"),
+    include_inactive: bool = Query(False, description="Include soft-deleted (retracted) nodes"),
     session: GraphSession = Depends(get_session),
 ):
     parsed_bbox = _parse_bbox(bbox)
@@ -117,6 +119,7 @@ async def list_nodes(
         limit=limit,
         cursor=cursor,
         bbox=parsed_bbox,
+        include_inactive=include_inactive,
     )
     return NodeListResponse(
         nodes=[_node_response(node) for node in nodes],
@@ -643,3 +646,61 @@ async def graph_stats(
 ):
     stats = await asyncio.to_thread(session.get_stats)
     return GraphStatsResponse(**stats)
+
+
+class SubgraphResponse(BaseModel):
+    anchor: str
+    depth: int
+    nodes: List[Dict[str, Any]]
+    edges: List[Dict[str, Any]]
+    truncated: bool = False
+
+
+_MAX_SUBGRAPH_NODES = 500
+
+
+@router.get("/subgraph", response_model=SubgraphResponse)
+async def get_subgraph(
+    anchor: str = Query(..., min_length=1),
+    depth: int = Query(1, ge=1, le=5),
+    max_nodes: int = Query(_MAX_SUBGRAPH_NODES, ge=1, le=_MAX_SUBGRAPH_NODES),
+    session: GraphSession = Depends(get_session),
+) -> SubgraphResponse:
+    """Server-side neighborhood subgraph — the default admin load path.
+
+    Replaces the frontend's full nodes+edges pagination for large graphs.
+    """
+    if session.get_node(anchor) is None:
+        raise HTTPException(status_code=404, detail=f"Anchor node not found: {anchor}")
+    # F1(M9): direction="both" —— 入边锚(如仅被 RUNS_ON 指向的设备)也能展开邻域,
+    # 旧行为 outgoing-only 对纯入边锚返回空子图
+    neighbors = await asyncio.to_thread(session.get_neighbors, anchor, depth, "both")
+    ids = [anchor]
+    seen = {anchor}
+    truncated = False
+    for n in neighbors:
+        nid = n.get("id")
+        if nid and nid not in seen:
+            # B1: retracted neighbors stay in the graph for history but must
+            # not resurrect on the admin canvas.
+            if session.graph.is_retracted(nid):
+                continue
+            if len(ids) >= max_nodes:
+                truncated = True
+                break
+            ids.append(nid)
+            seen.add(nid)
+    nodes = [session.get_node(nid) for nid in ids if session.get_node(nid) is not None]
+    edges: List[Dict[str, Any]] = []
+    # B4: 邻接索引收集(只看子图节点的出边)替代 iter_edges() 全图扫描
+    for raw in session.graph.adjacency_edges(seen):
+        d = raw.to_dict()
+        src = d.get("source_id") or d.get("source")
+        tgt = d.get("target_id") or d.get("target")
+        if src in seen and tgt in seen:
+            edges.append(session.normalize_edge(d))
+            if len(edges) >= max_nodes * 2:
+                truncated = True
+                break
+    return SubgraphResponse(anchor=anchor, depth=depth, nodes=nodes, edges=edges,
+                            truncated=truncated)

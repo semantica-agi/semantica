@@ -224,6 +224,10 @@ def _parse_iso_dt(value: str) -> Optional[datetime]:
         dt = datetime.fromisoformat(s)
         if dt.tzinfo is not None:
             dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+        else:
+            # K10 时区统一:naive 值按「本地时间」解释(与 window_closed 谓词、
+            # 本地写入路径同一基准),此前按 UTC 比较在 UTC+8 下偏差 8h
+            dt = dt.astimezone().replace(tzinfo=None)
         return dt
     except (ValueError, AttributeError) as e:
         logging.getLogger("semantica.context").warning(
@@ -284,6 +288,27 @@ def normalize_temporal_input(
             supported (e.g. a :class:`~datetime.date` object).
     """
     return _normalize_temporal_input(value)
+
+
+def window_closed(value: Any) -> bool:
+    """K6-C1 统一口径:valid_until 已闭窗(<= now 或不可解析)= 不活跃。
+
+    语义依据:retract(软删)= 把 valid_until 闭到当前时刻;未来时间窗
+    (valid_until > now)是合法的业务时间窗,不算已删。此前「重启后
+    _retractions 内存记录丢失 → 已删数据复活」的根因就是活跃判定只看
+    内存记录;本谓词让持久化在 valid_until 上的闭窗事实在重启后依然生效。
+    """
+    if value is None:
+        return False
+    try:
+        s = str(value).strip()
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        vu = datetime.fromisoformat(s)
+    except Exception:
+        return True  # 不可解析 → 保守按闭窗处理(隐藏)
+    now = datetime.now(vu.tzinfo) if vu.tzinfo else datetime.now()
+    return vu <= now
 
 
 def _closing_valid_until(current: Optional[str], at_iso: str) -> str:
@@ -1000,6 +1025,7 @@ class ContextGraph:
         skip: int = 0,
         limit: Optional[int] = None,
         include_distance_metadata: bool = False,
+        direction: str = "outgoing",
     ) -> List[Dict[str, Any]]:
         """
         Get neighbors of a node.
@@ -1013,6 +1039,9 @@ class ContextGraph:
                 strong/high-confidence relationships.
             skip: Number of items to skip for pagination.
             limit: Maximum items to return.
+            direction: Traversal direction — "outgoing" (default, backward
+                compatible), "incoming", or "both". K9: 决策因果链等场景需要
+                看见入边依据(仅出边遍历会让只有入边的节点呈现空邻域)。
 
         Returns:
             List of dicts with neighbor info (id, type, content, relationship, weight, hop).
@@ -1031,13 +1060,26 @@ class ContextGraph:
                 if current_hop >= hops:
                     continue
 
-                outgoing_edges = self._adjacency.get(current_id, [])
-                for edge in outgoing_edges:
+                if direction == "outgoing":
+                    traversal_edges = self._adjacency.get(current_id, [])
+                elif direction == "incoming":
+                    # graph.edges 是 list(ContextEdge),按 target 侧过滤即入边
+                    traversal_edges = [edge for edge in self.edges if edge.target_id == current_id]
+                else:  # both
+                    seen_edge_ids = set()
+                    traversal_edges = list(self._adjacency.get(current_id, []))
+                    for edge in self.edges:
+                        if edge.target_id == current_id and edge.edge_id not in seen_edge_ids:
+                            traversal_edges.append(edge)
+                            seen_edge_ids.add(edge.edge_id)
+                for edge in traversal_edges:
                     if rel_filter is not None and edge.edge_type not in rel_filter:
                         continue
                     if edge.weight < min_weight:
                         continue
-                    neighbor_id = edge.target_id
+                    neighbor_id = (
+                        edge.source_id if (direction == "incoming" or (direction == "both" and edge.target_id == current_id)) else edge.target_id
+                    )
                     if neighbor_id in visited:
                         continue
                     visited.add(neighbor_id)
@@ -2358,6 +2400,10 @@ class ContextGraph:
                     "type": node.node_type,
                     "content": node.content,
                     "metadata": merged_metadata,
+                    # B6(K9 落地): 携带时间窗——此前 normalize 视图缺 valid_until,
+                    # 回收站/活跃过滤在列表路径全部失明(B6 挂账正体)
+                    "valid_from": getattr(node, "valid_from", None),
+                    "valid_until": getattr(node, "valid_until", None),
                 }
             return None
 
@@ -2382,6 +2428,9 @@ class ContextGraph:
                     "type": n.node_type or "entity",
                     "content": n.content or "",
                     "metadata": {**(getattr(n, "metadata", {}) or {}), **(getattr(n, "properties", {}) or {})},
+                    # B6(K9): 同 find_node,携带时间窗
+                    "valid_from": getattr(n, "valid_from", None),
+                    "valid_until": getattr(n, "valid_until", None),
                 }
                 for n in source if n.node_id
             )
@@ -2696,6 +2745,46 @@ class ContextGraph:
                 return 0.0
             max_edges = n * (n - 1) 
             return len(self.edges) / max_edges
+
+    def adjacency_edges(self, node_ids) -> List[Any]:
+        """Raw edges whose source is one of ``node_ids`` (adjacency-index lookup).
+
+        O(sum of out-degrees) instead of a full edge scan — the subgraph route
+        calls this with its anchor neighborhood. Edge objects are the internal
+        ContextEdge instances; callers normalize via ``to_dict()``.
+        """
+        out: List[Any] = []
+        for nid in node_ids:
+            out.extend(self._adjacency.get(nid, ()))
+        return out
+
+    def is_retracted(self, node_id: str) -> bool:
+        """True when the node carries an active retraction (soft delete).
+
+        Retracted nodes stay in ``nodes`` and in the type index, so list
+        endpoints that mean "active view" must exclude them explicitly; a
+        retracted node can also be restored, which clears the record again.
+
+        K6-C1: 除内存记录外,已闭窗(valid_until <= now)同样视为不活跃——
+        记录不持久化,重启后靠窗口事实兜底,软删不再复活。
+        """
+        if ("node", node_id) in self._retractions:
+            return True
+        node = self.nodes.get(node_id)
+        return node is not None and window_closed(node.valid_until)
+
+    def unretract_node(self, node_id: str) -> bool:
+        """Clear a node's retraction record (recover from the recycle bin).
+
+        ``restore``-style flows must clear the record, not just rewrite the
+        node without ``valid_until`` — ``is_retracted`` and the active-list
+        filters read the record, so a restored node stays hidden otherwise.
+        """
+        return self._retractions.pop(("node", node_id), None) is not None
+
+    def unretract_edge(self, edge_id: str) -> bool:
+        """Clear an edge's retraction record (K8: 回收站关系恢复,镜像 unretract_node)."""
+        return self._retractions.pop(("edge", edge_id), None) is not None
 
     def retract_node(
         self,

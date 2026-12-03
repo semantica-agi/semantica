@@ -147,11 +147,16 @@ async def import_file(
                 }
             )
 
+        # K11-D7: 诚实计数——existing 须在入库前采样(入库后新节点已在图中,恒 0)
+        existing = set(session.graph.nodes.keys())
+        incoming = {str(n.get("id")) for n in nodes if n.get("id")}
         try:
             nodes_added, edges_added = session.add_nodes_and_edges(nodes, edges)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return _import_response(nodes_added, edges_added)
+        nodes_added = len(incoming - existing)
+        return _import_response(nodes_added, edges_added,
+                                message=f"Import successful: {nodes_added} new, {len(incoming) - nodes_added} updated")
 
     if filename.endswith(".csv"):
         try:
@@ -221,11 +226,16 @@ async def import_file(
                 detail="No valid nodes or edges could be parsed from the CSV payload.",
             )
 
+        # K11-D7: 诚实计数(同 json 分支,existing 入库前采样)
+        existing = set(session.graph.nodes.keys())
+        incoming = {str(n.get("id")) for n in nodes if n.get("id")}
         try:
             nodes_added, edges_added = session.add_nodes_and_edges(nodes, edges)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return _import_response(nodes_added, edges_added)
+        nodes_added = len(incoming - existing)
+        return _import_response(nodes_added, edges_added,
+                                message=f"Import successful: {nodes_added} new, {len(incoming) - nodes_added} updated")
 
     raise HTTPException(
         status_code=422,

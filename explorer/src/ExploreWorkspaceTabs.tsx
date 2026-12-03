@@ -1,4 +1,4 @@
-export type ExploreView = 'graph' | 'memories' | 'vocabulary';
+export type ExploreView = 'instances' | 'graph' | 'memories' | 'vocabulary';
 
 type ExploreWorkspaceTabsProps = {
   activeView: ExploreView;
@@ -13,8 +13,11 @@ export function ExploreWorkspaceTabs({
 }: ExploreWorkspaceTabsProps) {
   return (
     <>
+      <button className="workspace-tab" data-active={activeView === 'instances'} onClick={() => onSelect('instances')}>
+        实例工作台
+      </button>
       <button className="workspace-tab" data-active={activeView === 'graph'} onClick={() => onSelect('graph')}>
-        COWIN 图谱
+        深度分析
       </button>
       {agentMemoryAvailable ? (
         <button className="workspace-tab" data-active={activeView === 'memories'} onClick={() => onSelect('memories')}>

@@ -1,0 +1,88 @@
+## A. 元层 meta.py
+[PASS] GET /api/meta/domains -> 200 (期望 200) domains 代号列表(契约=字符串数组) 
+  代号数: 11
+[FAIL] GET /api/meta/domains/auditdemo -> 404 (期望 200) auditdemo 详情(上轮遗留) Unknown domain 'auditdemo'. Known: ['healthcare', 'finance', 'legal', 'research', 'cybersecurity', 'action', 'class', 'e
+[PASS] GET /api/meta/domains/nonexist_xyz -> 404 (期望 404) 未知域名 404 
+[PASS] POST /api/meta/domains -> 200 (期望 200) 注册 AUDtemp 
+[PASS] PATCH /api/meta/domains/audtemp -> 200 (期望 200) PATCH 颜色 
+[PASS] GET /api/meta/kinds?scope=taxonomy -> 200 (期望 200) kinds taxonomy 
+[PASS] DELETE /api/meta/domains/audtemp -> 200 (期望 200) 清理 AUDtemp 
+## B. 本体中心 ontology.py
+[PASS] GET /api/ontology/registry -> 200 (期望 200) registry 
+[PASS] GET /api/ontology/search?q=AuditDemo -> 200 (期望 200) search 类词条 
+[PASS] GET /api/ontology/search?entity_type=property -> 200 (期望 200) search 空 q 全量属性 
+[FAIL] GET /api/ontology/graph -> 422 (期望 200) ontology graph [{'type': 'missing', 'loc': ['query', 'uri'], 'msg': 'Field required', 'input': None}]
+[FAIL] GET /api/ontology/entity/AuditDemo -> 404 (期望 200) entity AuditDemo Entity not found.
+[FAIL] GET /api/ontology/entity/不存在XYZ -> 0 (期望 404) entity 未知 404 
+[PASS] GET /api/ontology/skos/schemes -> 200 (期望 200) SKOS 空态 
+[FAIL] GET /api/ontology/skos/concepts -> 405 (期望 200) SKOS 空态 Method Not Allowed
+[FAIL] POST /api/ontology/skos/search -> 422 (期望 200) SKOS search [{'type': 'missing', 'loc': ['body', 'query'], 'msg': 'Field required', 'input': {'q': 'test'}}]
+[PASS] GET /api/ontology/alignments -> 200 (期望 200) alignments 空态 
+[PASS] POST /api/ontology/alignments -> 200 (期望 200) 创建测试对齐 
+[PASS] GET /api/ontology/alignments -> 200 (期望 200) alignments 复查 
+[FAIL] DELETE /api/ontology/alignments -> 422 (期望 200) 清理对齐 [{'type': 'missing', 'loc': ['query', 'id'], 'msg': 'Field required', 'input': None}]
+[FAIL] GET /api/ontology/health -> 422 (期望 200) 健康度 [{'type': 'missing', 'loc': ['query', 'uri'], 'msg': 'Field required', 'input': None}]
+[FAIL] POST /api/ontology/shacl/generate -> 422 (期望 200) SHACL generate [{'type': 'missing', 'loc': ['body', 'uri'], 'msg': 'Field required', 'input': {}}]
+[FAIL] GET /api/ontology/shacl/shapes -> 422 (期望 200) SHACL shapes [{'type': 'missing', 'loc': ['query', 'uri'], 'msg': 'Field required', 'input': None}]
+[FAIL] POST /api/ontology/shacl/validate -> 422 (期望 200) SHACL validate [{'type': 'missing', 'loc': ['body', 'shacl_turtle'], 'msg': 'Field required', 'input': {}}]
+[PASS] GET /api/ontology/versions/MES_WMS -> 200 (期望 200) 版本列表 
+## C. 实例层 instances.py + persistence
+[PASS] GET /api/instances/form/Lot -> 200 (期望 200) form Lot 
+[FAIL] GET /api/instances/form/AuditDemo -> 422 (期望 200) form AuditDemo(required) Unknown node type 'AuditDemo'. Publish it in the type layer (ontology) first, then create instances of it.
+[PASS] POST /api/instances/node -> 200 (期望 200) 创建 COV-N1 
+[PASS] GET /api/instances/node/COV-N1 -> 200 (期望 200) 详情回读 
+[PASS] PATCH /api/instances/node/COV-N1 -> 200 (期望 200) PATCH 属性 
+[PASS] GET /api/instances/node/COV-N1 -> 200 (期望 200) PATCH 回读 
+[PASS] POST /api/instances/edge -> 200 (期望 200) 建边 
+[FAIL] POST /api/instances/edge/COV-N1->L001:COV_LINK/retract -> 404 (期望 200) 软删边(容错) Edge not found: COV-N1->L001:COV_LINK
+[PASS] POST /api/instances/node/COV-N1/retract -> 200 (期望 200) retract 
+[PASS] POST /api/instances/node/COV-N1/restore -> 200 (期望 200) restore 
+[PASS] DELETE /api/instances/node/COV-N1 -> 200 (期望 200) purge 清理 
+[PASS] POST /api/graph/save -> 200 (期望 200) 显式保存 
+## D. 图谱查询 graph.py
+[PASS] GET /api/graph/nodes?limit=5 -> 200 (期望 200) nodes 
+[PASS] GET /api/graph/edges?limit=5 -> 200 (期望 200) edges 
+[PASS] GET /api/graph/node/L001 -> 200 (期望 200) node 详情 
+[PASS] GET /api/graph/node/L001/neighbors -> 200 (期望 200) neighbors 
+[PASS] GET /api/graph/path?source=L001&target=OP01 -> 200 (期望 200) path 
+[PASS] POST /api/graph/search -> 200 (期望 200) search 关键词 
+[FAIL] POST /api/graph/distance-matrix -> 422 (期望 200) distance-matrix [{'type': 'missing', 'loc': ['body', 'node_ids'], 'msg': 'Field required', 'input': {'sources': ['L001', 'L002'], 'targe
+[FAIL] GET /api/graph/semantic-neighborhood?node_id=L001 -> 503 (期望 200) semantic-neighborhood Semantic similarity is unavailable because this graph has no node embeddings.
+[PASS] GET /api/graph/stats -> 200 (期望 200) stats 
+[FAIL] GET /api/graph/subgraph?node_id=L001&depth=1 -> 422 (期望 200) subgraph [{'type': 'missing', 'loc': ['query', 'anchor'], 'msg': 'Field required', 'input': None}]
+## E. 分析 analytics/sparql/enrich
+[PASS] GET /api/analytics -> 200 (期望 200) analytics 
+[PASS] GET /api/analytics/validation -> 200 (期望 200) validation 
+[PASS] POST /api/sparql -> 200 (期望 200) SPARQL 合法 
+[PASS] POST /api/sparql -> 200 (期望 200) SPARQL 非法 
+[PASS] POST /api/enrich/extract -> 200 (期望 200) enrich extract 
+[PASS] POST /api/enrich/links -> 200 (期望 200) enrich links 
+[PASS] POST /api/enrich/dedup -> 200 (期望 200) enrich dedup 
+[PASS] POST /api/enrich/merge -> 200 (期望 200) enrich merge dry 
+## F. 决策 decisions.py
+[PASS] GET /api/decisions -> 200 (期望 200) decisions 列表 
+## G. 数据增强 export_import.py
+[PASS] POST /api/export -> 200 (期望 200) export 
+## H. 管理 provenance/annotations/markdown/memories
+[PASS] GET /api/provenance?node_id=L001 -> 200 (期望 200) provenance 
+[PASS] GET /api/annotations -> 200 (期望 200) annotations 列表 
+[FAIL] POST /api/annotations -> 422 (期望 200) 创建批注 [{'type': 'missing', 'loc': ['body', 'node_id'], 'msg': 'Field required', 'input': {'target_id': 'L001', 'body': '覆盖测试批注
+[FAIL] GET /api/memories -> 503 (期望 200) memories AgentMemory is not configured for this Explorer instance.
+## I. 时序 temporal.py
+[PASS] GET /api/temporal/snapshot -> 200 (期望 200) snapshot 
+[FAIL] GET /api/temporal/diff?node_id=L001 -> 422 (期望 200) diff [{'type': 'missing', 'loc': ['query', 'from_time'], 'msg': 'Field required', 'input': None}, {'type': 'missing', 'loc': 
+[PASS] GET /api/temporal/patterns?node_id=L001 -> 200 (期望 200) patterns 
+[PASS] GET /api/temporal/bounds?node_id=L001 -> 200 (期望 200) bounds 
+[FAIL] GET /api/temporal/distance-history?node_id=L001 -> 422 (期望 200) distance-history [{'type': 'missing', 'loc': ['query', 'source'], 'msg': 'Field required', 'input': None}, {'type': 'missing', 'loc': ['q
+## J. 词汇 vocabulary.py
+[PASS] GET /api/vocabulary/schemes -> 200 (期望 200) schemes 
+[FAIL] GET /api/vocabulary/concepts -> 422 (期望 200) concepts [{'type': 'missing', 'loc': ['query', 'scheme'], 'msg': 'Field required', 'input': None}]
+[PASS] GET /api/vocabulary/hierarchy?scheme=x -> 200 (期望 200) hierarchy 空态 
+## K. 规则 rules.py
+[PASS] GET /api/rules -> 200 (期望 200) rules 空态 
+[PASS] POST /api/rules -> 200 (期望 200) 创建覆盖规则 
+[FAIL] POST /api/rules/evaluate -> 422 (期望 200) evaluate [{'type': 'missing', 'loc': ['body'], 'msg': 'Field required', 'input': None}]
+[PASS] GET /api/rules -> 200 (期望 200) rules 复查 
+[PASS] DELETE /api/rules/rule_9e84f8cf -> 200 (期望 200) 清理覆盖规则 
+
+== 汇总: PASS=52 FAIL=22 ==

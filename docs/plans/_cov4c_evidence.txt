@@ -1,0 +1,19 @@
+## 批2 收尾:编码修正后的 cov-onto2 生命周期
+[PASS] GET /api/ontology/graph?uri=http%3A%2F%2Fx%2Fcov-onto2%23ontology -> 200 (期望 200) graph cov-onto2(编码) 
+[PASS] PATCH /api/ontology/http%3A%2F%2Fx%2Fcov-onto2%23ontology/toggle -> 200 (期望 200) toggle 禁用 
+[PASS] GET /api/ontology/registry -> 200 (期望 200) registry 状态复查 
+  toggle 后 status: draft
+[PASS] PATCH /api/ontology/http%3A%2F%2Fx%2Fcov-onto2%23ontology/toggle -> 200 (期望 200) toggle 恢复 
+[FAIL] POST /api/ontology/http%3A%2F%2Fx%2Fcov-onto2%23ontology/refresh -> 422 (期望 200) refresh No source URL to refresh from.
+[PASS] DELETE /api/ontology/http%3A%2F%2Fx%2Fcov-onto2%23ontology -> 200 (期望 200) DELETE cov-onto2 清理 
+[PASS] GET /api/ontology/registry -> 200 (期望 200) registry 清理复查 
+  cov-onto2 残留: True
+## 批3 收尾:causal-distance 归类 + markdown frontmatter(id)
+[PASS] GET /api/decisions/causal-distance?source=COV-DEC-1&target=L001 -> 200 (期望 200) causal-distance 200(空链报告,决策节点已清) 
+[PASS] GET /api/markdown/context-node/L001 -> 200 (期望 200) markdown GET 
+[FAIL] PUT /api/markdown/context-node/L001 -> 422 (期望 200) markdown PUT(id frontmatter) {'code': 'invalid_markdown_frontmatter', 'message': "Invalid Markdown frontmatter in node 'L001': 'type' must be a non-empty string."}
+[PASS] GET /api/markdown/context-node/L001 -> 200 (期望 200) 回读 
+  回读含 COV: False
+[FAIL] PUT /api/markdown/context-node/L001 -> 422 (期望 200) markdown 恢复 {'code': 'invalid_markdown_frontmatter', 'message': "Invalid Markdown frontmatter in node 'L001': 'type' must be a non-empty string."}
+
+== 第五轮汇总: PASS=9 FAIL=3 ==
