@@ -27,12 +27,43 @@ Main Classes:
     - Pipeline: Pipeline definition dataclass
     - PipelineStep: Pipeline step definition dataclass
 
+Main Methods:
+    - PipelineBuilder.register_step_handler(): Bind a handler callable to a step type
+    - PipelineBuilder.add_step(): Add a step and return the new PipelineStep
+    - PipelineBuilder.build(): Validate the steps and return the Pipeline
+    - ExecutionEngine.execute_pipeline(): Run a Pipeline and return an ExecutionResult
+    - ExecutionEngine.get_pipeline_status(): Return the status for a pipeline name
+    - ExecutionEngine.get_progress(): Return step completion counts for a pipeline name
+
 Example Usage:
-    >>> from semantica.pipeline import PipelineBuilder, ExecutionEngine
+    >>> from semantica.pipeline import ExecutionEngine, PipelineBuilder, PipelineStatus
+
+    >>> def split_words(text):
+    ...     return text.split()
+    >>> def count_words(words, min_length=1):
+    ...     return len([word for word in words if len(word) >= min_length])
+
     >>> builder = PipelineBuilder()
-    >>> pipeline = builder.add_step("ingest", "file_ingest").add_step("parse", "document_parse").build()
+    >>> builder.register_step_handler("split", split_words)
+    >>> builder.register_step_handler("count", count_words)
+    >>> # add_step() returns the PipelineStep it created, not the builder, so steps
+    >>> # are added one statement at a time. Step config keys are passed to the
+    >>> # handler as keyword arguments.
+    >>> split_step = builder.add_step("split", "split")
+    >>> count_step = builder.add_step(
+    ...     "count", "count", dependencies=["split"], min_length=4
+    ... )
+    >>> count_step.config
+    {'min_length': 4}
+    >>> pipeline = builder.build("long_word_count")  # build() returns the Pipeline
+    >>> pipeline.name, [step.name for step in pipeline.steps]
+    ('long_word_count', ['split', 'count'])
     >>> engine = ExecutionEngine()
-    >>> result = engine.execute(pipeline)
+    >>> result = engine.execute_pipeline(pipeline, data="the quick brown fox jumps")
+    >>> (result.success, result.output)
+    (True, 3)
+    >>> engine.get_pipeline_status("long_word_count") is PipelineStatus.COMPLETED
+    True
 
 Author: Semantica Contributors
 License: MIT

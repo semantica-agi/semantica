@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Pipeline module docstring examples called nonexistent APIs** (part of #2319): corrected the package, execution-engine, template-manager and resource-scheduler examples and their API lists. Offline regression tests execute the documented workflows, check real pipeline results and status, and verify template overrides and resource cleanup. Runtime APIs are unchanged.
+
 - **soupsieve 2.9.2 → 4.1.1 and tornado 6.6 → 6.6.1 clear the remaining audit advisories** (supersedes #2257, #2260; fixes #2251): soupsieve 4.0.0 fixes CVE-2026-126190 and 2.10.0 fixes CVE-2026-126192, and every soupsieve 4.x release declares `requires-python >=3.11.5`, so the project floor moves with the bump. Only the two packages and the two pre-3.11 backports (`async-timeout`, `tomli`) change in `requirements-ci.txt`, and `uv.lock` is regenerated from the same target.
 
 - **Failed identical-input BridgeAxiom retries could report provenance as recorded** (fixes #2154)
