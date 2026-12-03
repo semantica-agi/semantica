@@ -15,7 +15,7 @@ Key Features:
     - Multiple centrality algorithms with different theoretical foundations
     - Centrality ranking and statistical analysis
     - Configurable parameters for iterative algorithms
-    - Batch calculation of all centrality measures
+    - Batch calculation of degree, betweenness, closeness, and eigenvector centrality
     - Sparse matrix operations for large-scale graphs
     - Graph compatibility with NetworkX and custom formats
 
@@ -28,16 +28,16 @@ Methods:
     - calculate_closeness_centrality(): Calculate distance-based node importance
     - calculate_eigenvector_centrality(): Calculate influence-based node importance
     - calculate_pagerank(): Calculate PageRank scores for nodes
-    - calculate_all_centrality(): Calculate all supported centrality measures
-    - get_top_nodes(): Get top-k nodes by centrality score
+    - calculate_all_centrality(): Calculate degree, betweenness, closeness, and eigenvector centrality
 
 Example Usage:
     >>> from semantica.kg import CentralityCalculator
+    >>> graph = {"edges": [("A", "B"), ("A", "C"), ("A", "D"), ("D", "E")]}
     >>> calculator = CentralityCalculator()
     >>> centrality = calculator.calculate_degree_centrality(graph)
+    >>> top_nodes = [entry["node"] for entry in centrality["rankings"][:2]]
     >>> all_centrality = calculator.calculate_all_centrality(graph)
     >>> pagerank_result = calculator.calculate_pagerank(graph, damping_factor=0.85)
-    >>> top_nodes = calculator.get_top_nodes(centrality, top_k=10)
 
 Author: Semantica Contributors
 License: MIT

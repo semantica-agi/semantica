@@ -1,8 +1,8 @@
 """
 LPG (Labeled Property Graph) Export Module
 
-This module provides comprehensive LPG export capabilities for the Semantica framework,
-enabling export to graph databases like Neo4j, Memgraph, and similar systems.
+This module writes labeled property graphs to Cypher files for import into
+Neo4j, Memgraph, and similar graph databases.
 
 Key Features:
     - LPG format export for Neo4j, Memgraph, and similar databases
@@ -11,13 +11,21 @@ Key Features:
     - Relationship type mapping
     - Property serialization
     - Batch export processing
-    - Index and constraint generation
+    - Index generation
 
 Example Usage:
+    Run this example in an empty, writable directory to create people.cypher.
+
     >>> from semantica.export import LPGExporter
+    >>> kg = {
+    ...     "entities": [
+    ...         {"id": "ada", "type": "Person", "name": "Ada"},
+    ...         {"id": "grace", "type": "Person", "name": "Grace"},
+    ...     ],
+    ...     "relationships": [{"source": "ada", "target": "grace", "type": "KNOWS"}],
+    ... }
     >>> exporter = LPGExporter()
-    >>> exporter.export_knowledge_graph(kg, "output.cypher")
-    >>> exporter.export_to_neo4j(kg, uri="bolt://localhost:7687", username="neo4j", password="password")
+    >>> exporter.export_knowledge_graph(kg, "people.cypher")
 """
 
 import re

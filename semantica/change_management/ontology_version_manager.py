@@ -23,12 +23,23 @@ Main Classes:
     - OntologyVersion: Dataclass representing an ontology version
 
 Example Usage:
-    >>> from semantica.ontology import VersionManager
+    >>> from semantica.change_management import VersionManager
     >>> manager = VersionManager(base_uri="https://example.org/ontology/")
-    >>> version = manager.create_version("1.0", ontology, changes=["Added Person class"])
+    >>> ontology = {"classes": ["Person"]}
+    >>> revised = {"classes": ["Person", "Organization"]}
+    >>> # Store class lists in each version's metadata for structural comparison.
+    >>> version = manager.create_version(
+    ...     "1.0", ontology, changes=["Added Person class"],
+    ...     metadata={"structure": ontology.copy()},
+    ... )
+    >>> release = manager.create_version(
+    ...     "2.0", revised, changes=["Added Organization class"],
+    ...     metadata={"structure": revised.copy()},
+    ... )
     >>> element_iri = manager.generate_element_iri("Person", "class")
     >>> comparison = manager.compare_versions("1.0", "2.0")
-    >>> migrated = manager.migrate_ontology("1.0", "2.0", ontology)
+    >>> # Migrate the version metadata on a copy of the original ontology.
+    >>> migrated = manager.migrate_ontology("1.0", "2.0", ontology.copy())
 
 Author: Semantica Contributors
 License: MIT
