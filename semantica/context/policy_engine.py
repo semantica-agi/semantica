@@ -33,12 +33,12 @@ Advanced Analytics:
     - Risk Assessment: Assess policy-related risks
 
 Policy Engine Methods:
-    - create_policy(): Create new policies with rules
+    - add_policy(): Store a policy with rules
     - update_policy(): Update existing policies
-    - check_compliance(): Check decision compliance
-    - analyze_impact(): Analyze policy impact
-    - get_violations(): Get policy violations
-    - audit_decisions(): Audit decisions against policies
+    - check_compliance(): Check a Decision against one policy
+    - analyze_policy_impact(): Analyze a proposed policy rule change
+    - get_applicable_policies(): Find policies for a category
+    - record_policy_application(): Record the policy version used by a decision
 
 Rule Engine Features:
     - Complex Rules: Support complex rule definitions
@@ -48,16 +48,34 @@ Rule Engine Features:
     - Performance Optimization: Optimized rule evaluation
 
 Example Usage:
-    >>> from semantica.context import PolicyEngine
+    This example runs locally with ContextGraph. Compliance takes a Decision,
+    not its ID; analyze_policy_impact() compares proposed rules, not a time range.
+
+    >>> from datetime import datetime, timezone
+    >>> from semantica.context import ContextGraph, Decision, Policy, PolicyEngine
+    >>> kg = ContextGraph(advanced_analytics=False)
     >>> engine = PolicyEngine(graph_store=kg)
-    >>> policy_id = engine.create_policy(
-    ...     name="Lending Policy",
-    ...     rules={"max_loan_amount": 500000, "min_credit_score": 650},
-    ...     category="lending"
+    >>> now = datetime.now(timezone.utc)
+    >>> policy = Policy(
+    ...     policy_id="lending_policy_001", name="Lending Policy",
+    ...     description="Require sufficient confidence for loan approvals",
+    ...     rules={"min_confidence": 0.8}, category="loan_approval",
+    ...     version="1.0.0", created_at=now, updated_at=now,
     ... )
-    >>> compliance = engine.check_compliance(decision_id, policy_id)
-    >>> violations = engine.get_violations(decision_id)
-    >>> impact = engine.analyze_impact(policy_id, time_range="30d")
+    >>> policy_id = engine.add_policy(policy)
+    >>> decision = Decision(
+    ...     decision_id="mortgage_001", category="loan_approval",
+    ...     scenario="Mortgage application", reasoning="Good credit score",
+    ...     outcome="approved", confidence=0.95, timestamp=now,
+    ...     decision_maker="loan_officer",
+    ... )
+    >>> _ = kg.add_node(
+    ...     decision.decision_id, "Decision", confidence=decision.confidence,
+    ...     outcome=decision.outcome, category=decision.category,
+    ... )
+    >>> compliance = engine.check_compliance(decision, policy_id)
+    >>> engine.record_policy_application(decision.decision_id, policy_id, policy.version)
+    >>> impact = engine.analyze_policy_impact(policy_id, proposed_rules={"min_confidence": 0.9})
 
 Production Use Cases:
     - Banking: Lending policies, risk management policies
