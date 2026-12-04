@@ -58,6 +58,8 @@ Store Backends:
     - FalkorDB Store: Redis-based graph database, sparse matrix
       representation, linear algebra queries, OpenCypher support,
       ultra-fast performance
+    - HydraDB Store: Bolt driver against HydraDB's OpenCypher subset,
+      graph data in object storage
 
 Bulk Operations:
     - Batch Processing: Chunking algorithm (fixed-size batch creation),
@@ -84,6 +86,7 @@ Main Classes:
     - GraphManager: Graph store management and operations
     - Neo4jStore: Neo4j integration store
     - FalkorDBStore: FalkorDB integration store
+    - HydraDBStore: HydraDB integration store
     - NodeManager: Node CRUD operations
     - RelationshipManager: Relationship CRUD operations
     - QueryEngine: Cypher query execution and optimization
@@ -140,6 +143,7 @@ from .graph_store import (
     QueryEngine,
     RelationshipManager,
 )
+from .hydradb_store import HydraDBStore
 from .methods import (
     create_node,
     create_nodes,
@@ -183,6 +187,8 @@ __all__ = [
     "NeptuneTransaction",
     # FalkorDB
     "FalkorDBStore",
+    # HydraDB
+    "HydraDBStore",
     "FalkorDBClient",
     "FalkorDBGraph",
     # Convenience functions

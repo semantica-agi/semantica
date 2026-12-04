@@ -251,7 +251,7 @@ store.add_edges([{"source": "alice", "target": "acme", "type": "works_for"}])
 results = store.query("MATCH (n)-[r]->(m) RETURN n, r, m")
 ```
 
-**Backends:** Neo4j, FalkorDB, Apache AGE, Amazon Neptune
+**Backends:** Neo4j, FalkorDB, Apache AGE, Amazon Neptune, HydraDB
 
 ### Triplet Store
 

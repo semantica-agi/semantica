@@ -122,7 +122,8 @@
           {
             "group": "Graph Stores",
             "pages": [
-              "graph_stores/apache_age"
+              "graph_stores/apache_age",
+              "graph_stores/hydradb"
             ]
           },
           {

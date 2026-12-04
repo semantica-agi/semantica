@@ -1,12 +1,12 @@
 ---
 title: "Graph Store Module"
-description: "Unified interface for Neo4j, FalkorDB, Apache AGE, and Amazon Neptune graph databases."
+description: "Unified interface for Neo4j, FalkorDB, Apache AGE, Amazon Neptune, and HydraDB graph databases."
 icon: "server"
 ---
 
 **`semantica.graph_store`** provides a **single unified API** for persisting and querying knowledge graphs in production graph databases:
 
-- Swap backends with a one-line change: Neo4j, FalkorDB, Apache AGE, Amazon Neptune
+- Swap backends with a one-line change: Neo4j, FalkorDB, Apache AGE, Amazon Neptune, HydraDB
 - Parameterized Cypher execution with optional result caching via `QueryEngine`
 - Batch node and edge loading: faster than individual writes
 - `GraphAnalytics` for degree centrality, connected components, shortest path, neighbor traversal
@@ -24,11 +24,12 @@ icon: "server"
 | `ApacheAgeStore` | PostgreSQL + AGE extension: no separate graph server needed |
 | `AmazonNeptuneStore` | AWS Neptune: OpenCypher via Bolt protocol |
 | `FalkorDBStore` | Redis-based: sub-millisecond latency for real-time applications |
+| `HydraDBStore` | Bolt plus HydraDB's OpenCypher subset; the graph lives in object storage |
 
 
 ## What You Get
 
-- **GraphStore** — Unified API across Neo4j, FalkorDB, Apache AGE, Amazon Neptune
+- **GraphStore** — Unified API across Neo4j, FalkorDB, Apache AGE, Amazon Neptune, HydraDB
   - Context manager support for automatic connection cleanup
   - `create_nodes()` for bulk loading: faster than individual calls
 - **QueryEngine** — Parameterized Cypher construction prevents injection attacks
@@ -248,6 +249,25 @@ with GraphStore(backend="neo4j", uri="bolt://localhost:7687", user="neo4j", pass
       **Amazon Neptune uses `iam_auth=`, not `use_iam_auth=`.** The `AmazonNeptuneStore` and the `GraphStore` Neptune backend both use `iam_auth: bool = True` as the parameter name.
     </Warning>
   </Tab>
+  <Tab title="HydraDB">
+    ```bash
+    pip install "semantica[graph-neo4j]"
+    ```
+
+    ```python
+    store = GraphStore(
+        backend="hydradb",  # or "hydra_db"
+        uri="bolt://localhost:7687",
+        token="local-development-token-32-bytes",
+        graph="default",
+    )
+    store.connect()
+    ```
+
+    HydraDB speaks Bolt and an OpenCypher subset. It is not a Neo4j drop-in. Node ids are integers the store allocates, lists and maps live in a JSON property copy, and `execute_query` is passed through unchanged. See [HydraDB graph store](/graph_stores/hydradb).
+
+    **Best for:** keeping the graph in object storage when the workload fits HydraDB's OpenCypher subset. It sits beside Neo4j and Neptune; it does not replace them.
+  </Tab>
   <Tab title="Backend Comparison">
 
     | Backend | Query Language | Deployment | IAM Auth | Best For |
@@ -256,6 +276,7 @@ with GraphStore(backend="neo4j", uri="bolt://localhost:7687", user="neo4j", pass
     | FalkorDB | OpenCypher | Redis-based | No | Ultra-low latency, edge deployments |
     | Apache AGE | OpenCypher | PostgreSQL extension | No | Teams already on Postgres |
     | Amazon Neptune | OpenCypher | AWS managed | Yes | Cloud-native, managed, compliance |
+    | HydraDB | OpenCypher subset | Object storage, Bolt | Bearer token | One container locally; data in object storage |
 
   </Tab>
 </Tabs>

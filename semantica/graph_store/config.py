@@ -7,7 +7,9 @@ and programmatic configuration.
 
 Supported Configuration Sources:
     - Environment variables: GRAPH_STORE_DEFAULT_BACKEND,
-      GRAPH_STORE_NEO4J_URI, GRAPH_STORE_FALKORDB_HOST, etc.
+      GRAPH_STORE_NEO4J_URI, GRAPH_STORE_FALKORDB_HOST,
+      GRAPH_STORE_HYDRADB_URI, GRAPH_STORE_HYDRADB_TOKEN,
+      GRAPH_STORE_HYDRADB_GRAPH, etc.
     - Config files: YAML, JSON, TOML formats
     - Programmatic: Python API for setting graph store configurations
 
@@ -143,6 +145,10 @@ class GraphStoreConfig:
             # Apache AGE settings
             "GRAPH_STORE_AGE_CONNECTION_STRING": "age_connection_string",
             "GRAPH_STORE_AGE_GRAPH_NAME": "age_graph_name",
+            # HydraDB settings
+            "GRAPH_STORE_HYDRADB_URI": "hydradb_uri",
+            "GRAPH_STORE_HYDRADB_TOKEN": "hydradb_token",
+            "GRAPH_STORE_HYDRADB_GRAPH": "hydradb_graph",
         }
 
         for env_var, config_key in env_mappings.items():
@@ -207,6 +213,12 @@ class GraphStoreConfig:
             # Apache AGE defaults
             "age_connection_string": "host=localhost dbname=agedb user=postgres password=postgres",
             "age_graph_name": "semantica",
+            # HydraDB defaults. The token has no default: Bolt auth is
+            # rejected without one. The local container's development
+            # token is documented in docs/graph_stores/hydradb.md.
+            "hydradb_uri": "bolt://localhost:7687",
+            "hydradb_token": None,
+            "hydradb_graph": "default",
         }
 
         for key, default_value in defaults.items():
@@ -321,6 +333,19 @@ class GraphStoreConfig:
             "access_key": self._config.get("neptune_access_key"),
             "secret_key": self._config.get("neptune_secret_key"),
             "session_token": self._config.get("neptune_session_token"),
+        }
+
+    def get_hydradb_config(self) -> Dict[str, Any]:
+        """
+        Get HydraDB-specific configuration.
+
+        Returns:
+            HydraDB configuration dictionary
+        """
+        return {
+            "uri": self._config.get("hydradb_uri"),
+            "token": self._config.get("hydradb_token"),
+            "graph": self._config.get("hydradb_graph"),
         }
 
     def get_age_config(self) -> Dict[str, Any]:

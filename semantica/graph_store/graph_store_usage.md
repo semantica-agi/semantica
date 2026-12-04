@@ -30,12 +30,28 @@ pip install neo4j
 
 # FalkorDB
 pip install falkordb
+
+# HydraDB uses the Neo4j Bolt driver (there is no separate extra)
+pip install neo4j
 ```
 
 ### Docker Setup for FalkorDB
 
 ```bash
 docker run -p 6379:6379 -p 3000:3000 -it --rm -v ./data:/var/lib/falkordb/data falkordb/falkordb
+```
+
+### HydraDB
+
+HydraDB is another LPG backend (`backend="hydradb"`). It speaks Bolt and an OpenCypher subset; it is not a Neo4j drop-in. Connection settings are `GRAPH_STORE_HYDRADB_URI` (default `bolt://localhost:7687`), `GRAPH_STORE_HYDRADB_TOKEN`, and `GRAPH_STORE_HYDRADB_GRAPH` (default `default`). The local development token and the container flags are in `docs/graph_stores/hydradb.md`. `execute_query` is sent through unchanged, so the statement has to be that subset.
+
+```python
+store = GraphStore(
+    backend="hydradb",
+    uri="bolt://localhost:7687",
+    token="local-development-token-32-bytes",
+    graph="default",
+)
 ```
 
 ## Quick Start

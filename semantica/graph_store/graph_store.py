@@ -3,7 +3,7 @@ Graph Store Core Module
 
 This module provides the core graph store interface and management classes,
 providing a unified interface across multiple graph database backends
-(Neo4j, FalkorDB).
+(Neo4j, FalkorDB, Apache AGE, Amazon Neptune, HydraDB).
 
 Key Features:
     - Unified graph store interface
@@ -532,7 +532,7 @@ class GraphStore:
     Main graph store interface.
 
     Provides a unified interface for working with property graph databases,
-    supporting Neo4j and FalkorDB backends.
+    supporting Neo4j, FalkorDB, Apache AGE, Amazon Neptune, and HydraDB.
     """
 
     def __init__(
@@ -544,7 +544,9 @@ class GraphStore:
         Initialize graph store.
 
         Args:
-            backend: Backend type ("neo4j", "falkordb")
+            backend: Backend type ("neo4j", "falkordb", "age",
+                "apache_age", "neptune", "amazon_neptune", "hydradb",
+                "hydra_db")
             **config: Backend-specific configuration
         """
         self.logger = get_logger("graph_store")
@@ -602,6 +604,13 @@ class GraphStore:
             age_config = graph_store_config.get_age_config()
             age_config.update(self.config)
             self._store_backend = ApacheAgeStore(**age_config)
+
+        elif self.backend in ("hydradb", "hydra_db"):
+            from .hydradb_store import HydraDBStore
+
+            hydradb_config = graph_store_config.get_hydradb_config()
+            hydradb_config.update(self.config)
+            self._store_backend = HydraDBStore(**hydradb_config)
 
         else:
             raise ValidationError(f"Unknown backend: {self.backend}")

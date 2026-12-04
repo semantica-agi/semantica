@@ -19,6 +19,7 @@ This page is intentionally conservative: it distinguishes between an adapter exi
 | FalkorDB | LPG | `semantica.graph_store.FalkorDBStore` | built-in | `docs/reference/graph_store.md` |
 | Amazon Neptune | LPG | `semantica.graph_store.AmazonNeptuneStore` | built-in | `cookbook/introduction/21_Amazon_Neptune_Store.ipynb` |
 | Apache AGE | LPG | `semantica.graph_store.ApacheAgeStore` | built-in | `docs/graph_stores/apache_age.md` |
+| HydraDB | LPG | `semantica.graph_store.HydraDBStore` | built-in | `docs/graph_stores/hydradb.md` |
 | RDF4J | RDF | `semantica.triplet_store.RDF4JStore` | built-in | `cookbook/introduction/20_Triplet_Store.ipynb` |
 | Apache Jena | RDF | `semantica.triplet_store.JenaStore` | built-in | `cookbook/introduction/20_Triplet_Store.ipynb` |
 | Blazegraph | RDF | `semantica.triplet_store.BlazegraphStore` | built-in | `cookbook/introduction/20_Triplet_Store.ipynb` |
@@ -35,6 +36,7 @@ This page is intentionally conservative: it distinguishes between an adapter exi
 | FalkorDB | LPG | Yes | Yes | Partial | Partial | Redis-based; provenance depends on node/edge properties, and multi-graph isolation depends on the selected graph name. |
 | Amazon Neptune | LPG | Yes | Yes | Partial | Partial | Use the property-graph endpoint; AWS auth, VPC, and endpoint configuration can affect local tests. Provenance depends on node/edge properties. |
 | Apache AGE | LPG | Yes | Yes | Partial | Partial | Runs through PostgreSQL/AGE; Cypher compatibility and property handling can differ from standalone LPG engines. |
+| HydraDB | LPG | Yes | Yes | Partial | Partial | OpenCypher subset over Bolt. No schema indexes. Lists and maps are stored in a JSON property copy. Untyped traversals only see relationship types created through the store. |
 | RDF4J | RDF | Yes | Partial | Partial | Partial | Context separation relies on named graphs; triple-level provenance may require reification or graph-level metadata. |
 | Apache Jena | RDF | Yes | Partial | Partial | Partial | Named graphs are needed for context separation; backend configuration and transaction behavior matter. |
 | Blazegraph | RDF | Yes | Partial | Partial | Partial | Use quads/named graphs for context; IRI stability and graph naming matter for provenance. |
@@ -97,6 +99,18 @@ from semantica.graph_store import ApacheAgeStore
 store = ApacheAgeStore(
     connection_string='host=localhost dbname=agedb user=postgres password=postgres',
     graph_name='semantica'
+)
+```
+
+### HydraDB
+
+```python
+from semantica.graph_store import HydraDBStore
+
+store = HydraDBStore(
+    uri='bolt://localhost:7687',
+    token='local-development-token-32-bytes',
+    graph='default'
 )
 ```
 
