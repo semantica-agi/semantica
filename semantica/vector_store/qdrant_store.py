@@ -52,9 +52,13 @@ try:
         Filter,
         MatchAny,
         MatchValue,
+        OverwritePayloadOperation,
         PointStruct,
         PointVectors,
         Range,
+        SetPayload,
+        UpdateVectors,
+        UpdateVectorsOperation,
         VectorParams,
     )
 
@@ -66,6 +70,10 @@ except (ImportError, OSError):
     VectorParams = None
     PointStruct = None
     PointVectors = None
+    UpdateVectors = None
+    UpdateVectorsOperation = None
+    SetPayload = None
+    OverwritePayloadOperation = None
     Filter = None
     FieldCondition = None
     MatchAny = None
@@ -452,16 +460,26 @@ class QdrantStore:
     def _point_key(point_id: Any) -> Optional[Union[str, int]]:
         """Canonical form of a point ID, or None if Qdrant cannot hold it.
 
-        Qdrant point IDs are unsigned integers or UUIDs, and the server
-        returns UUIDs in canonical lower-case form, so a caller's upper-case
-        UUID would otherwise never match the ID the server echoes back.
+        Qdrant point IDs are unsigned 64-bit integers or UUIDs, and the
+        server returns UUIDs in canonical lower-case form, so a caller's
+        upper-case UUID would otherwise never match the ID the server echoes
+        back. Results from iter_all()/iter_vectors() carry every ID as a
+        string, so an integer point 1 comes back as ``"1"``. An ASCII decimal
+        string of at most 20 digits below 2**64 therefore maps back to that
+        integer. A longer digit string is not an integer ID and falls through
+        to the UUID parse, where a 32-digit one is still valid UUID hex.
         """
         if isinstance(point_id, bool):
             return None
         if isinstance(point_id, (int, np.integer)):
             return int(point_id) if point_id >= 0 else None
+        text = str(point_id)
+        if text.isascii() and text.isdigit() and len(text) <= 20:
+            value = int(text)
+            if value < 2**64:
+                return value
         try:
-            return str(uuid.UUID(str(point_id)))
+            return str(uuid.UUID(text))
         except ValueError:
             return None
 
@@ -806,11 +824,24 @@ class QdrantStore:
         column. A repeated ID is applied once with its last values, the same
         end state pgvector's row-by-row UPDATE leaves.
 
+        IDs are matched in the form the iteration methods emit them, so the
+        string ``"1"`` from iter_all()/iter_vectors() updates integer point 1.
+
+        Not atomic: all changes go out as one ``batch_update_points()``
+        request (the vector update first, then one payload overwrite per
+        point), but Qdrant has no multi-operation transactions and applies a
+        batch operation by operation. If it fails midway, the operations
+        before the failure stay applied, so an update with both vectors and
+        metadata can leave some points changed and others not. PgVectorStore
+        runs its updates in one database transaction and rolls back instead.
+        Repeating the same call is safe, since every operation sets absolute
+        values.
+
         Args:
             ids: Point IDs to update
             vectors: Optional new vectors, one per ID
             metadata: Optional new metadata, one per ID
-            **options: Passed to the Qdrant update calls (e.g. ``wait``)
+            **options: Passed to ``batch_update_points()`` (e.g. ``wait``)
 
         Returns:
             IDs that matched an existing point, as the caller gave them, in
@@ -822,7 +853,7 @@ class QdrantStore:
             ValidationError: If neither vectors nor metadata is given, or a
                 length does not match ``ids``
             ProcessingError: If the collection does not exist or a Qdrant
-                call fails
+                call fails. A failed batch may be partly applied.
         """
         if not ids:
             return []
@@ -883,6 +914,7 @@ class QdrantStore:
             return []
 
         try:
+            operations: List[Any] = []
             if vectors is not None:
                 points = []
                 for key, i in latest.items():
@@ -890,19 +922,33 @@ class QdrantStore:
                     if isinstance(vector, np.ndarray):
                         vector = vector.tolist()
                     points.append(PointVectors(id=key, vector=list(vector)))
-                self.client.update_vectors(
-                    collection_name=collection_name, points=points, **options
+                operations.append(
+                    UpdateVectorsOperation(update_vectors=UpdateVectors(points=points))
                 )
             if metadata is not None:
                 for key, i in latest.items():
-                    self.client.overwrite_payload(
-                        collection_name=collection_name,
-                        payload=metadata[i] or {},
-                        points=[key],
-                        **options,
+                    operations.append(
+                        OverwritePayloadOperation(
+                            overwrite_payload=SetPayload(
+                                payload=metadata[i] or {}, points=[key]
+                            )
+                        )
                     )
         except Exception as e:
             raise ProcessingError(f"Failed to update points: {str(e)}") from e
+
+        try:
+            self.client.batch_update_points(
+                collection_name=collection_name,
+                update_operations=operations,
+                **options,
+            )
+        except Exception as e:
+            raise ProcessingError(
+                "Failed to update points: Qdrant applies a batch without a "
+                "transaction, so part of the update may already be applied "
+                f"({str(e)})"
+            ) from e
 
         self.logger.info(f"Updated {len(confirmed)} of {len(ids)} points")
         return confirmed
