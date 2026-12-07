@@ -288,7 +288,7 @@ class PipelineTemplateManager:
             for step_config in template.steps:
                 step_name = step_config["name"]
                 step_type = step_config["type"]
-                config = step_config.get("config", {})
+                config = dict(step_config.get("config") or {})
                 dependencies = step_config.get("dependencies", [])
 
                 # Apply overrides

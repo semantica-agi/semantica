@@ -362,6 +362,28 @@ def test_template_manager_create_pipeline(template_manager):
     ingest_step = next(s for s in pipeline.steps if s.name == "ingest")
     assert ingest_step.config["source"] == "custom_source"
 
+def test_template_manager_create_pipeline_does_not_mutate_template(template_manager):
+    template = template_manager.get_template("document_processing")
+    original_ingest_config = dict(template.steps[0]["config"])
+
+    pipeline = template_manager.create_pipeline_from_template(
+        "document_processing", ingest={"source": "custom_source"}
+    ).build()
+
+    ingest_step = next(s for s in pipeline.steps if s.name == "ingest")
+    assert ingest_step.config["source"] == "custom_source"
+    assert template.steps[0]["config"] == original_ingest_config
+
+    fresh_ingest_step = next(
+        s
+        for s in template_manager.create_pipeline_from_template("document_processing")
+        .build()
+        .steps
+        if s.name == "ingest"
+    )
+    assert fresh_ingest_step.config["source"] == "documents/"
+
+
 def test_template_manager_register_template(template_manager):
     new_template = PipelineTemplate(
         name="custom_template",
