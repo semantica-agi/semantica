@@ -345,7 +345,7 @@ def parse_structured_data(
             - "xml": XML-focused parsing
             - "yaml": YAML-focused parsing
         **kwargs: Additional options passed to StructuredDataParser
-            - encoding: File encoding (default: 'utf-8')
+            - encoding: File encoding (default: 'utf-8'; CSV uses 'utf-8-sig')
             - delimiter: CSV delimiter (for CSV parsing)
             - flatten: Whether to flatten nested structures (for JSON)
 
@@ -713,7 +713,9 @@ def parse_csv(
         method: Parsing method (default: "default")
         **kwargs: Additional options passed to CSVParser
             - has_header: Whether CSV has header row (default: True)
-            - encoding: File encoding (default: 'utf-8')
+            - encoding: File encoding (default: 'utf-8-sig', which reads UTF-8
+              with or without a byte order mark; 'utf-8' keeps a BOM in the
+              first header)
             - skip_rows: Number of rows to skip
             - max_rows: Maximum number of rows to read
 

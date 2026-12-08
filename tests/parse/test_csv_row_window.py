@@ -62,3 +62,20 @@ def test_max_rows_zero_returns_no_rows_in_both_header_modes(tmp_path):
     data_nohdr = CSVParser().parse(headerless, has_header=False, max_rows=0)
     assert data_nohdr.row_count == 0
     assert data_nohdr.rows == []
+
+
+def test_headerless_rows_wider_than_the_first_returned_keep_their_values(tmp_path):
+    """A later row wider than the first returned one keeps its extra fields."""
+    csv_file = tmp_path / "ragged_no_header.csv"
+    _write_rows(csv_file, [["a", "b", "c"], ["d", "e"], ["f", "g", "h"]])
+
+    data = CSVParser().parse(csv_file, has_header=False, skip_rows=1)
+    assert data.headers == ["Column_1", "Column_2", "Column_3"]
+    assert data.rows == [
+        {"Column_1": "d", "Column_2": "e"},
+        {"Column_1": "f", "Column_2": "g", "Column_3": "h"},
+    ]
+    assert CSVParser().parse_to_list(csv_file, has_header=False, skip_rows=1) == [
+        ["d", "e", ""],
+        ["f", "g", "h"],
+    ]

@@ -75,7 +75,9 @@ class CSVParser:
             delimiter: CSV delimiter (default: ',')
             **options: Parsing options:
                 - has_header: Whether CSV has header row (default: True)
-                - encoding: File encoding (default: 'utf-8')
+                - encoding: File encoding (default: 'utf-8-sig', which reads
+                  UTF-8 with or without a byte order mark; 'utf-8' keeps a BOM
+                  in the first header)
                 - skip_rows: Number of rows to skip
                 - max_rows: Maximum number of rows to read
 
@@ -142,9 +144,11 @@ class CSVParser:
                     if has_header:
                         rows.append(row)
                     else:
-                        if not headers:
-                            # Name the columns after the first row returned
-                            headers = [f"Column_{i+1}" for i in range(len(row))]
+                        if len(row) > len(headers):
+                            # Name the columns after the widest row returned
+                            headers.extend(
+                                f"Column_{i+1}" for i in range(len(headers), len(row))
+                            )
                         rows.append(
                             dict(zip(headers, row if isinstance(row, list) else [row]))
                         )
