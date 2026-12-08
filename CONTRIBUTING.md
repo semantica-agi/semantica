@@ -321,6 +321,12 @@ We use automated tools:
 
 **Run all:** `black semantica/ tests/ && isort semantica/ tests/ && flake8 semantica/ tests/ && mypy semantica/`
 
+### Outbound network requests
+
+Any code that fetches a URL a user, document, crawled page or API response can influence must use `semantica.ingest.ssrf.request_with_ssrf_guard`. Never call `requests.get`, `urlopen`, `RobotFileParser.read` or `Graph.parse(location=...)` on such URLs directly. The guard validates every resolved IP, pins the connection to it, and re-checks each redirect. Untrusted RDF and SPARQL must also go through `semantica.utils.rdf_safety` before reaching rdflib, which otherwise fetches JSON-LD `@context` URLs and SPARQL `SERVICE` endpoints itself.
+
+`tests/test_outbound_fetch_policy.py` enforces the first rule. If it fails on your change, switch to the guard. Add the file to its `ALLOWED` list only when the endpoint is operator-configured (a database server, a fixed vendor API), and say why.
+
 ---
 
 ## 🧪 Testing
