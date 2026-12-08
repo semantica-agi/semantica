@@ -45,6 +45,7 @@ from rdflib import RDF, RDFS, OWL, Dataset, Graph
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from ..utils.rdf_safety import is_jsonld_format, reject_remote_jsonld_contexts
 
 
 @dataclass
@@ -122,6 +123,12 @@ class OntologyIngestor:
             if format:
                 parse_kwargs['format'] = format
 
+            # rdflib's JSON-LD parser fetches string `@context`s and `@import`s
+            # itself (no SSRF filtering, no timeout, redirects followed), so
+            # refuse such documents before handing the file to rdflib.
+            if self._may_parse_as_jsonld(file_path, format):
+                reject_remote_jsonld_contexts(file_path.read_bytes())
+
             try:
                 ds.parse(file_path, **parse_kwargs)
             except Exception as e:
@@ -186,6 +193,23 @@ class OntologyIngestor:
                 tracking_id, status="failed", message=str(e)
             )
             raise ProcessingError(f"Failed to ingest ontology: {str(e)}") from e
+
+    @staticmethod
+    def _may_parse_as_jsonld(file_path: Path, format: Optional[str]) -> bool:
+        """Return True if ingest_ontology() could hand *file_path* to rdflib's
+        JSON-LD parser: an explicit format that resolves to it, or -- when no
+        format (or one rdflib does not know) is given -- a JSON/JSON-LD file
+        extension, which rdflib and the retry below both map to JSON-LD."""
+        if format:
+            try:
+                rdflib.plugin.get(format, rdflib.parser.Parser)
+            except rdflib.plugin.PluginException:
+                pass  # unknown format: rdflib falls back to guessing
+            else:
+                return is_jsonld_format(format)
+        guessed = rdflib.util.guess_format(str(file_path))
+        suffix = file_path.suffix.lower()
+        return is_jsonld_format(guessed) or suffix in (".jsonld", ".json")
 
     def ingest_directory(self, directory_path: Union[str, Path], recursive: bool = True, **kwargs) -> List[OntologyData]:
         """
