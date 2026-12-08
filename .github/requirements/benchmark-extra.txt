@@ -442,9 +442,9 @@ faiss-cpu==1.15.0 \
     # via
     #   -c requirements-ci.txt
     #   -r .github/requirements/benchmark-extra.in
-filelock==4.2.4 \
-    --hash=sha256:301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e \
-    --hash=sha256:c6d8663535e1650ee430507b4ffbac7b464dd64b7647ea0112a9f406499d163d
+filelock==4.3.3 \
+    --hash=sha256:91d2427a74e2a5e78a1c94fc348dc8803b5f3f64dc5d6e6bab10bad29278650f \
+    --hash=sha256:a03c1dac54ffe24bd0e8478b37aa19d8f89186a9ccc90e2acac88ad809deb3b3
     # via
     #   -c requirements-ci.txt
     #   torch
