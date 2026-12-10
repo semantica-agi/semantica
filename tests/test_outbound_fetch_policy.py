@@ -226,3 +226,28 @@ def test_detector_flags_robots_parser_read():
 )
 def test_detector_ignores_safe_calls(source):
     assert not _findings_in(ast.parse(source))
+
+
+def test_ohi_ingestor_validates_the_download_target_through_the_ssrf_guard():
+    """The OHI artifact download goes through a third-party SDK.
+
+    ``OhiIngestor`` hands the artifact URL to ``ohi``'s catalog client, which
+    opens the connection itself, so the scan above cannot see the fetch. This
+    pins the compensating control: the URL is validated with
+    ``validate_url_for_request`` before it reaches the client, which resolves
+    the fixed catalog host and refuses loopback, link-local and private space.
+    """
+    path = PACKAGE_ROOT / "ingest" / "ohi_ingestor.py"
+    tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+
+    read_payload = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "_read_payload"
+    )
+    called = [
+        node.func.id
+        for node in ast.walk(read_payload)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    ]
+    assert "validate_url_for_request" in called

@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Opt-in withdrawal admission for snapshot restoration** (#2202) by @dragonxia-ctrl
+  - `ContextGraph.load_from_file()` and `GraphSession.from_file()` accept `check_withdrawals=True` and a caller-provided `provenance_store`. The candidate is parsed from the exact bytes that are read and hashed, built off to the side, and screened against withdrawn source versions before the live graph is touched
+  - A withdrawal is an invalidated provenance entry with `entity_type="source_version"`; a version-less withdrawal covers every version of its source, an exact withdrawal covers only that version. A node or edge may declare its binding with `source_document`/`source_version` metadata; otherwise the entity's current entry and archived revisions are all considered, and an ambiguous history is refused instead of trusting the newest entry
+  - `RestoreRefusedError` refuses a withdrawn candidate, an ambiguous candidate revision, a changed input file or a changed provenance revision before publication, leaving the live graph, indexes and retractions intact. The final checks and publication run under the graph lock, and publication installs the screened candidate rather than replaying insertion hooks. `RestoreUncertainError` reports a failure after publication started, without claiming rollback. The existing path and behavior are unchanged when the check is off; JSON snapshots only
+
+- **OHI catalog ontology ingestion** (#2300) by @dragonxia-ctrl
+  - `semantica.ingest.OhiIngestor` loads an ontology published in the [OHI catalog](https://ohi.dev) by reference (`namespace/name` or `namespace/name@version`), restricts downloads to HTTPS artifacts on `api.ohi.dev`, resolves that fixed host through the SSRF guard before the catalog client fetches so a private or loopback answer is refused, and verifies the catalog's byte size and SHA-256 before parsing. The verified artifact URL is the RDF parser's base, so relative identifiers resolve against the catalog, and it is recorded in `source_path` and `metadata`; an RDF without an ontology label falls back to the catalog title instead of the temporary filename
+  - `search()` returns catalog references with release metadata. `max_artifact_bytes` (default 512 MiB) rejects an oversized declared or streamed response, and an injected client works without the optional `ohi-sdk`
+  - Opt-in extra `semantica[ingest-ohi]`; offline tests use a fake client and the live catalog check is opt-in
+
 ## [0.8.0] - 2026-12-09
 
 ### Added

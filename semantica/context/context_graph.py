@@ -126,6 +126,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 import yaml
 
+from ..utils.exceptions import ValidationError
 from ..utils.helpers import classify_path_distance
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
@@ -138,6 +139,21 @@ from .markdown import (
     MarkdownRevisionConflictError,
     markdown_document_revision,
 )
+from .withdrawal_check import (
+    RestoreRefusedError,
+    RestoreUncertainError,
+    WithdrawalPolicy,
+    declared_source_version,
+)
+
+
+def _read_snapshot_bytes(path: Union[str, Path]) -> Optional[bytes]:
+    """Read a persisted snapshot once; ``None`` means the file is absent."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except FileNotFoundError:
+        return None
 
 
 class _UniqueKeySafeLoader(yaml.SafeLoader):
@@ -1444,7 +1460,12 @@ class ContextGraph:
         self.logger.info(f"Saved context graph to {path}")
 
     def load_from_file(
-        self, path: Union[str, Path], format: str = "json"
+        self,
+        path: Union[str, Path],
+        format: str = "json",
+        *,
+        check_withdrawals: bool = False,
+        provenance_store: Optional[Any] = None,
     ) -> None:
         """
         Load the context graph from JSON or Markdown.
@@ -1452,8 +1473,51 @@ class ContextGraph:
         Args:
             path: JSON file path or Markdown export directory
             format: Persistence format (``json`` or ``markdown``)
+            check_withdrawals: If True, screen the snapshot against the
+                caller's provenance store before it may replace the live
+                graph.  Off by default, in which case this call behaves
+                exactly as before.  The opt-in check supports JSON snapshots
+                only.  Candidate bindings come from a node/edge's own
+                ``source_document``/``source_version`` metadata when declared,
+                otherwise from every revision recorded in the entity's
+                provenance history; when the history is ambiguous the restore
+                is refused rather than trusting the newest entry.
+            provenance_store: A ``ProvenanceManager`` or ``ProvenanceStorage``
+                used for the withdrawal check.  Required when
+                ``check_withdrawals`` is True and ignored otherwise.
+
+        Raises:
+            ValidationError: ``check_withdrawals`` is True without a store, or
+                with a non-JSON format.
+            RestoreRefusedError: A withdrawal applies to the candidate, the
+                candidate's revision cannot be established from its history,
+                the snapshot bytes changed after they were read, or the
+                provenance revision moved before publication.  The live graph
+                is untouched in all cases.
+            RestoreUncertainError: Publication started and then failed, so the
+                live graph may be partially replaced.  No rollback is claimed;
+                re-read the graph before serving it.
+
+        The final input-identity and provenance-revision checks and the
+        publication run under this graph's lock, and publication installs the
+        exact candidate that was screened.  The provenance store itself is not
+        locked: a store write committed after the final revision read is
+        outside this boundary, and no cross-process atomicity is claimed.
         """
         normalized_format = self._normalize_persistence_format(format)
+        if check_withdrawals:
+            if normalized_format != "json":
+                raise ValidationError(
+                    "check_withdrawals is only supported for JSON snapshots, "
+                    f"got format={normalized_format!r}"
+                )
+            if provenance_store is None:
+                raise ValidationError(
+                    "check_withdrawals requires a provenance_store"
+                )
+            self._load_json_checked(path, provenance_store)
+            return
+
         if normalized_format == "markdown":
             markdown_path = Path(path)
             linked_component = find_filesystem_link(markdown_path)
@@ -1476,17 +1540,199 @@ class ContextGraph:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
 
+        data = self._normalize_snapshot_payload(data)
+        self._replace_from_snapshot_data(data)
+        self.logger.info(f"Loaded context graph from {path}")
+
+    def _load_json_checked(
+        self, path: Union[str, Path], provenance_store: Any
+    ) -> None:
+        """Restore a JSON snapshot only if the provenance store admits it.
+
+        The candidate is parsed from the exact bytes that were read and hashed,
+        built off to the side, and screened before the live graph is touched.
+        The input identity and the store revision are re-checked under the
+        graph lock immediately before the screened state is installed, so a
+        change in either refuses instead of publishing a mixture of views.
+        """
+        policy = WithdrawalPolicy(provenance_store)
+
+        raw = _read_snapshot_bytes(path)
+        if raw is None:
+            self.logger.warning(f"File not found: {path}")
+            return
+
+        identity = hashlib.sha256(raw).hexdigest()
+        data = self._normalize_snapshot_payload(json.loads(raw.decode("utf-8")))
+
+        # Build the candidate from the same payload on a throwaway graph.  Its
+        # construction is what proves the snapshot can be applied at all, and
+        # its entity ids are what the provenance store is asked about.  Advanced
+        # KG components are irrelevant to a snapshot load.
+        candidate = ContextGraph(advanced_analytics=False)
+        candidate._replace_from_snapshot_data(data)
+
+        declared: Dict[str, Any] = {}
+        for node in candidate.nodes.values():
+            binding = declared_source_version(node.metadata, node.properties)
+            if binding is not None:
+                declared[str(node.node_id)] = binding
+        for edge in candidate.edges:
+            if not edge.edge_id:
+                continue
+            binding = declared_source_version(edge.metadata)
+            if binding is not None:
+                declared[str(edge.edge_id)] = binding
+
+        revision = policy.revision()
+        candidate_ids = list(candidate.nodes)
+        candidate_ids.extend(
+            edge.edge_id for edge in candidate.edges if edge.edge_id
+        )
+        conflicts = policy.find_withdrawn(candidate_ids, declared=declared)
+        if conflicts.withdrawals:
+            details = [
+                {
+                    "source": str(source_version.source),
+                    "version": source_version.version,
+                    "entity_ids": sorted(entity_ids),
+                }
+                for source_version, entity_ids in sorted(
+                    conflicts.withdrawals.items(),
+                    key=lambda item: (item[0].source, item[0].version or ""),
+                )
+            ]
+            rendered = ", ".join(
+                f"{item['source']}@{item['version']}"
+                if item["version"] is not None
+                else item["source"]
+                for item in details
+            )
+            raise RestoreRefusedError(
+                "Refusing to restore snapshot: the provenance store records "
+                f"withdrawn source version(s) {rendered}",
+                reason="withdrawn_source_version",
+                path=str(path),
+                input_identity=identity,
+                withdrawals=details,
+                ambiguous=conflicts.ambiguous,
+            )
+        if conflicts.ambiguous:
+            details = [
+                {
+                    "entity_id": entity_id,
+                    "recorded_bindings": [
+                        {"source": binding.source, "version": binding.version}
+                        for binding in bindings
+                    ],
+                }
+                for entity_id, bindings in sorted(conflicts.ambiguous.items())
+            ]
+            raise RestoreRefusedError(
+                "Refusing to restore snapshot: the provenance history of "
+                f"{len(details)} candidate entity id(s) records a withdrawal "
+                "as well as a non-withdrawn binding, and the snapshot does not "
+                "say which revision it contains. Declare source_document and "
+                "source_version on those nodes or edges to disambiguate.",
+                reason="ambiguous_source_version",
+                path=str(path),
+                input_identity=identity,
+                entities=details,
+            )
+
+        with self._lock:
+            current = _read_snapshot_bytes(path)
+            if current is None or hashlib.sha256(current).hexdigest() != identity:
+                raise RestoreRefusedError(
+                    "Refusing to restore snapshot: the file changed after it was "
+                    "read, so the checked candidate no longer describes it",
+                    reason="input_changed",
+                    path=str(path),
+                    input_identity=identity,
+                )
+
+            if policy.revision() != revision:
+                raise RestoreRefusedError(
+                    "Refusing to restore snapshot: the provenance store changed "
+                    "while the candidate was being prepared",
+                    reason="provenance_changed",
+                    path=str(path),
+                    input_identity=identity,
+                )
+
+            try:
+                self._install_snapshot_state(
+                    candidate, adopt_graph_id="graph_id" in data
+                )
+            except Exception as exc:
+                raise RestoreUncertainError(
+                    "Snapshot publication started and then failed; the live graph "
+                    "may be partially replaced. Re-read the graph before serving it.",
+                    path=str(path),
+                    input_identity=identity,
+                ) from exc
+
+        self.logger.info(f"Loaded context graph from {path}")
+
+    def _install_snapshot_state(
+        self, candidate: "ContextGraph", *, adopt_graph_id: bool
+    ) -> None:
+        """Install already-built, screened snapshot state into this graph.
+
+        Publication copies the candidate the check actually ran against rather
+        than replaying ``add_nodes``/``add_edges`` on the live object, so live
+        mutation callbacks and overridden insertion hooks cannot introduce an
+        entity id that was absent from the screened candidate.  Per-entity
+        mutation callbacks are not replayed on this opt-in path.
+        """
+        with self._lock:
+            self.nodes.clear()
+            self.nodes.update(candidate.nodes)
+            self.edges.clear()
+            self.edges.extend(candidate.edges)
+            self._edge_index.clear()
+            self._edge_index.update(candidate._edge_index)
+            self._adjacency.clear()
+            for node_id, edges in candidate._adjacency.items():
+                self._adjacency[node_id] = list(edges)
+            self.node_type_index.clear()
+            for node_type, node_ids in candidate.node_type_index.items():
+                self.node_type_index[node_type] = set(node_ids)
+            self.edge_type_index.clear()
+            for edge_type, edges in candidate.edge_type_index.items():
+                self.edge_type_index[edge_type] = list(edges)
+            self._linked_graphs.clear()
+            self._linked_graphs.update(candidate._linked_graphs)
+            self._unresolved_links.clear()
+            self._unresolved_links.update(candidate._unresolved_links)
+            self._analytics_cache.clear()
+            self._retractions.clear()
+            self._retractions.update(candidate._retractions)
+            self._tombstones.clear()
+            self._tombstones.update(candidate._tombstones)
+            self._decisions = dict(candidate._decisions)
+            self._decision_index = defaultdict(set, candidate._decision_index)
+            self._entity_index = defaultdict(set, candidate._entity_index)
+            self._temporal_index = list(candidate._temporal_index)
+            if adopt_graph_id:
+                self.graph_id = candidate.graph_id
+
+    @staticmethod
+    def _normalize_snapshot_payload(data: Any) -> Dict[str, Any]:
+        """Normalize a parsed JSON snapshot into a ``{nodes, edges}`` mapping."""
         if isinstance(data, list):
             if data and isinstance(data[0], dict) and any(
                 key in data[0]
                 for key in ("source", "source_id", "target", "target_id", "START_ID", ":START_ID")
             ):
-                data = {"edges": data, "nodes": []}
-            else:
-                data = {"nodes": data, "edges": []}
-        elif not isinstance(data, dict):
+                return {"edges": data, "nodes": []}
+            return {"nodes": data, "edges": []}
+        if not isinstance(data, dict):
             raise ValueError("Graph file must contain a JSON object or array payload")
+        return data
 
+    def _replace_from_snapshot_data(self, data: Dict[str, Any]) -> None:
+        """Replace this graph with an already-normalized snapshot payload."""
         with self._lock:
             # Clear existing
             self.nodes.clear()
@@ -1506,7 +1752,6 @@ class ContextGraph:
             if "graph_id" in data:
                 self.graph_id = data["graph_id"]
 
-    
             nodes = data.get("nodes")
             if nodes is None:
                 nodes = data.get("entities")
@@ -1525,7 +1770,6 @@ class ContextGraph:
                 edges = []
             self.add_edges(edges)
 
-        
             for link_meta in data.get("links", []):
                 link_id = link_meta.get("link_id")
                 if link_id:
@@ -1538,8 +1782,6 @@ class ContextGraph:
             # first, so repeated load_from_file calls never accumulate stale
             # entries from a previous file.
             self._rebuild_decision_indexes()
-
-        self.logger.info(f"Loaded context graph from {path}")
 
     @staticmethod
     def _normalize_persistence_format(format: str) -> str:
