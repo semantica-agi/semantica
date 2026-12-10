@@ -376,7 +376,6 @@ class CommunityDetector:
         for comm_id in node_communities.values():
             community_sizes[comm_id] += 1
 
-        # Calculate modularity (simplified)
         modularity = self._calculate_modularity(adjacency, node_communities)
 
         # Calculate statistics
@@ -658,30 +657,40 @@ class CommunityDetector:
     def _calculate_modularity(
         self, adjacency: Dict[str, List[str]], node_communities: Dict[str, int]
     ) -> float:
-        """Calculate modularity."""
-        # Simplified modularity calculation
-        total_edges = sum(len(neighbors) for neighbors in adjacency.values()) // 2
+        """Newman modularity for an undirected graph.
 
-        if total_edges == 0:
+        One community over the whole graph scores 0. The penalty for the
+        random null model is applied to every node in a community, including
+        nodes that do not share an edge.
+
+        The adjacency list stores a self loop once, while the modularity
+        formula counts it as two stubs on the same node. Counting it once
+        understates both the degree and the internal edges, which moves the
+        score away from the reference value.
+        """
+        twice_edges = 0
+        internal_stubs: Dict[Any, int] = defaultdict(int)
+        degree_sum: Dict[Any, int] = defaultdict(int)
+        for node, neighbors in adjacency.items():
+            community = node_communities.get(node)
+            for neighbor in neighbors:
+                stubs = 2 if neighbor == node else 1
+                twice_edges += stubs
+                degree_sum[community] += stubs
+                if node_communities.get(neighbor) == community:
+                    internal_stubs[community] += stubs
+
+        if twice_edges == 0:
             return 0.0
 
         modularity = 0.0
-        nodes = list(adjacency.keys())
-
-        for node in nodes:
-            node_comm = node_communities.get(node)
-            degree = len(adjacency.get(node, []))
-
-            for neighbor in adjacency.get(node, []):
-                neighbor_comm = node_communities.get(neighbor)
-
-                if node_comm == neighbor_comm:
-                    # Same community
-                    modularity += 1.0 - (degree * len(adjacency.get(neighbor, []))) / (
-                        2 * total_edges
-                    )
-
-        return modularity / (2 * total_edges) if total_edges > 0 else 0.0
+        for community, total_degree in degree_sum.items():
+            # Each undirected edge inside the community is listed twice.
+            internal_edges = internal_stubs[community] / 2.0
+            edge_fraction = internal_edges / (twice_edges / 2.0)
+            degree_fraction = total_degree / twice_edges
+            modularity += edge_fraction - degree_fraction ** 2
+        return modularity
 
     def detect_communities_label_propagation(
         self,
