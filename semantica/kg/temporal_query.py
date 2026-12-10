@@ -820,6 +820,17 @@ class TemporalGraphQuery:
     def _entity_id(self, entity: Dict[str, Any]) -> str:
         return str(entity.get("id", entity.get("name", "")))
 
+    def _relationship_key(self, relationship: Dict[str, Any]) -> str:
+        """Key for a relationship without an ``id``: ``source|type|target``.
+
+        Same key as ``TemporalVersionManager._relationship_key``; the validators
+        on this class call it for relationships that carry no ``id``.
+        """
+        source = relationship.get("source", "")
+        target = relationship.get("target", "")
+        rel_type = relationship.get("type", relationship.get("relationship", ""))
+        return f"{source}|{rel_type}|{target}"
+
     def _entity_active_at_time(self, entity: Dict[str, Any], query_time: datetime, *, time_axis: str) -> bool:
         relationship_like = {
             "valid_from": entity.get("valid_from"),
