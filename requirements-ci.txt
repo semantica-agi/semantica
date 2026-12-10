@@ -1506,9 +1506,9 @@ fastuuid==0.14.0 \
     --hash=sha256:f54d5b36c56a2d5e1a31e73b950b28a0d83eb0c37b91d10408875a5a29494bad \
     --hash=sha256:f74631b8322d2780ebcf2d2d75d58045c3e9378625ec51865fe0b5620800c39d
     # via litellm
-filelock==4.2.4 \
-    --hash=sha256:301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e \
-    --hash=sha256:c6d8663535e1650ee430507b4ffbac7b464dd64b7647ea0112a9f406499d163d
+filelock==4.3.3 \
+    --hash=sha256:91d2427a74e2a5e78a1c94fc348dc8803b5f3f64dc5d6e6bab10bad29278650f \
+    --hash=sha256:a03c1dac54ffe24bd0e8478b37aa19d8f89186a9ccc90e2acac88ad809deb3b3
     # via
     #   huggingface-hub
     #   python-discovery
@@ -4103,6 +4103,10 @@ nvidia-nvtx==13.0.85 \
     --hash=sha256:cb7780edb6b14107373c835bf8b72e7a178bac7367e23da7acb108f973f157a6 \
     --hash=sha256:d66ea44254dd3c6eacc300047af6e1288d2269dd072b417e0adffbf479e18519
     # via cuda-toolkit
+ohi-sdk==0.18.7 \
+    --hash=sha256:07d04d8b525244a3e8629e02b7da8ee50653547e994b06890cb7f0ed30a394f9 \
+    --hash=sha256:cd7231f10d3a760d3e3f9e5307935f77b3bec2ac60e8ee3412bbc0ebb401eb10
+    # via semantica (pyproject.toml)
 olefile==0.47 \
     --hash=sha256:543c7da2a7adadf21214938bb79c83ea12b473a4b6ee4ad4bf854e7715e13d1f \
     --hash=sha256:599383381a0bf3dfbd932ca0ca6515acd174ed48870cbf7fee123d698c192c1c
@@ -5150,6 +5154,7 @@ pydantic==2.13.5 \
     #   langchain-core
     #   langsmith
     #   litellm
+    #   ohi-sdk
     #   ollama
     #   openai
     #   pydantic-settings
