@@ -36,13 +36,12 @@ Vector Store Integration:
 
 Enhanced Methods:
     - find_precedents_hybrid(): Hybrid search with KG and vector store
-    - find_precedents_advanced(): Enhanced search with custom weights
     - analyze_decision_influence(): Analyze influence using KG algorithms
     - predict_decision_relationships(): Predict decision relationships
     - multi_hop_reasoning(): Multi-hop reasoning for complex relationships
     - trace_decision_path(): Trace decision paths and causality
-    - find_similar_decisions(): Find similar decisions with advanced similarity
-    - get_decision_statistics(): Get comprehensive decision analytics
+    - find_by_category(): Filter decisions by category
+    - find_by_time_range(): Filter decisions by time range
 
 Search Capabilities:
     - Semantic Search: Text-based similarity using embeddings
@@ -53,20 +52,21 @@ Search Capabilities:
     - Entity Search: Entity-based decision filtering
 
 Example Usage:
+    Requires a configured Cypher-backed GraphStore named ``kg`` containing
+    past decisions. Without an embedding model, this Cypher fallback retrieves
+    candidates by category and limit, without ranking by scenario similarity.
+    Custom similarity_weights require a configured advanced search path; the
+    basic fallback does not use them.
+
     >>> from semantica.context import DecisionQuery
-    >>> query = DecisionQuery(graph_store=kg, vector_store=vs,
-    ...                      advanced_analytics=True,
-    ...                      centrality_analysis=True,
-    ...                      community_detection=True,
-    ...                      node_embeddings=True)
-    >>> precedents = query.find_precedents_hybrid("Loan application",
-    ...                                           category="approval",
-    ...                                           limit=10)
-    >>> influence = query.analyze_decision_influence(decision_id)
-    >>> predictions = query.predict_decision_relationships(decision_id)
-    >>> similar = query.find_similar_decisions("Credit decision",
-    ...                                        similarity_weights={"semantic": 0.6,
-    ...                                                          "structural": 0.4})
+    >>> query = DecisionQuery(graph_store=kg, advanced_analytics=False)
+    >>> precedents = query.find_precedents_hybrid(
+    ...     "Mortgage application", category="loan_approval", limit=10,
+    ...     use_advanced_features=False,
+    ... )
+    >>> candidates = query.find_precedents_hybrid(
+    ...     "Credit decision", limit=5, use_advanced_features=False,
+    ... )
 
 Production Use Cases:
     - Banking: Loan approval precedents, risk assessment decisions

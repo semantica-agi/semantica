@@ -41,26 +41,41 @@ Advanced Features:
 
 Recording Methods:
     - record_decision(): Record decisions with full context
-    - apply_policy(): Apply policies to decisions
-    - handle_exception(): Handle decision exceptions
-    - create_approval_chain(): Create approval workflows
-    - track_provenance(): Track decision provenance
-    - update_decision(): Update existing decisions
+    - apply_policies(): Record applications of existing policies
+    - record_exception(): Record policy exceptions
+    - record_approval_chain(): Record approvals and their methods and contexts
+    - capture_cross_system_context(): Capture context from external systems
+    - link_precedents(): Link decisions to their precedents
 
 Example Usage:
-    >>> from semantica.context import DecisionRecorder
-    >>> recorder = DecisionRecorder(graph_store=kg, vector_store=vs)
-    >>> decision_id = recorder.record_decision(
+    Requires a configured Cypher-backed GraphStore named ``kg`` containing
+    entities ``customer_123`` and ``property_456``, and policy
+    ``lending_policy_001``. apply_policies() records policy applications;
+    it does not evaluate compliance (use PolicyEngine.check_compliance()).
+
+    >>> from datetime import datetime, timezone
+    >>> from semantica.context import Decision, DecisionRecorder
+    >>> recorder = DecisionRecorder(graph_store=kg)
+    >>> decision = Decision(
+    ...     decision_id="mortgage_001",
     ...     category="loan_approval",
     ...     scenario="Mortgage application",
     ...     reasoning="Good credit score",
     ...     outcome="approved",
     ...     confidence=0.95,
+    ...     timestamp=datetime.now(timezone.utc),
     ...     decision_maker="loan_officer",
-    ...     entities=["customer_123", "property_456"]
     ... )
-    >>> recorder.apply_policy(decision_id, policy_id="lending_policy_001")
-    >>> approval_chain = recorder.create_approval_chain(decision_id, approvers=["manager", "director"])
+    >>> decision_id = recorder.record_decision(
+    ...     decision, entities=["customer_123", "property_456"],
+    ...     source_documents=["mortgage_application.pdf"],
+    ... )
+    >>> applied = recorder.apply_policies(decision_id, policy_ids=["lending_policy_001"])
+    >>> recorder.record_approval_chain(
+    ...     decision_id, approvers=["manager", "director"],
+    ...     methods=["email", "zoom_call"],
+    ...     contexts=["Credit review", "Final approval"],
+    ... )
 
 Production Use Cases:
     - Banking: Loan approvals, credit decisions, risk assessments

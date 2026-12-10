@@ -35,21 +35,27 @@ Vector Store Integration:
     - Policy Engine: Policy enforcement and compliance checking
 
 Core Methods:
-    - get_causal_chain(): Trace causal chains from decisions
-    - find_influenced_decisions(): Find decisions influenced by a decision
-    - find_influencing_decisions(): Find decisions that influenced a decision
-    - analyze_causal_impact(): Analyze causal impact and scope
-    - calculate_influence_score(): Calculate decision influence scores
-    - find_precedents(): Find decision precedents with similarity
+    - get_causal_chain(): Trace upstream or downstream decision chains
+    - get_influenced_decisions(): Find decisions influenced by a decision
+    - get_precedent_chain(): Find decision precedents
+    - get_causal_impact_score(): Calculate decision influence scores
+    - analyze_causal_network(): Analyze a causal network
+    - find_root_causes(): Find root causes in a decision chain
 
 Example Usage:
+    Requires a configured Cypher-backed GraphStore named ``kg`` containing
+    decision ``mortgage_001`` and its causal relationships. Unlike
+    get_causal_chain(), the influence methods require execute_query().
+
     >>> from semantica.context import CausalChainAnalyzer
     >>> analyzer = CausalChainAnalyzer(graph_store=kg)
+    >>> decision_id = "mortgage_001"
     >>> upstream = analyzer.get_causal_chain(decision_id, "upstream", max_depth=3)
     >>> downstream = analyzer.get_causal_chain(decision_id, "downstream", max_depth=3)
-    >>> influenced = analyzer.find_influenced_decisions(decision_id)
-    >>> influence_score = analyzer.calculate_influence_score(decision_id)
-    >>> impact = analyzer.analyze_causal_impact(decision_id, max_depth=5)
+    >>> influenced = analyzer.get_influenced_decisions(decision_id)
+    >>> influence_score = analyzer.get_causal_impact_score(decision_id)
+    >>> # Trace a deeper downstream chain (not an aggregate impact analysis)
+    >>> downstream_chain = analyzer.get_causal_chain(decision_id, "downstream", max_depth=5)
 
 Production Use Cases:
     - Banking: Trace loan approval decisions and their impacts
