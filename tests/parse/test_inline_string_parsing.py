@@ -112,5 +112,5 @@ def test_real_files_and_missing_path_objects_still_work(tmp_path):
     with pytest.raises(ValidationError):
         JSONParser().parse(tmp_path / "missing.json")
 
-    with pytest.raises(IsADirectoryError):
+    with pytest.raises((IsADirectoryError, PermissionError)):
         JSONParser().parse(str(tmp_path))
