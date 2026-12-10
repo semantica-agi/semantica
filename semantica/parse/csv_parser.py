@@ -75,7 +75,9 @@ class CSVParser:
             delimiter: CSV delimiter (default: ',')
             **options: Parsing options:
                 - has_header: Whether CSV has header row (default: True)
-                - encoding: File encoding (default: 'utf-8')
+                - encoding: File encoding (default: 'utf-8-sig', which reads
+                  UTF-8 with or without a byte order mark; 'utf-8' keeps a BOM
+                  in the first header)
                 - skip_rows: Number of rows to skip
                 - max_rows: Maximum number of rows to read
 
@@ -88,7 +90,9 @@ class CSVParser:
             raise ValidationError(f"CSV file not found: {file_path}")
 
         has_header = options.get("has_header", True)
-        encoding = options.get("encoding", "utf-8")
+        encoding = options.get("encoding")
+        if encoding is None:
+            encoding = "utf-8-sig"
         skip_rows = options.get("skip_rows", 0)
         max_rows = options.get("max_rows")
 
@@ -124,14 +128,6 @@ class CSVParser:
                 # Get headers
                 if has_header:
                     headers = reader.fieldnames or []
-                else:
-                    # Read first row as headers
-                    try:
-                        first_row = next(reader)
-                        headers = [f"Column_{i+1}" for i in range(len(first_row))]
-                        rows.append(dict(zip(headers, first_row)))
-                    except StopIteration:
-                        pass
 
                 # Skip rows if requested
                 for _ in range(skip_rows):
@@ -142,12 +138,17 @@ class CSVParser:
 
                 # Read rows
                 for idx, row in enumerate(reader):
-                    if max_rows and idx >= max_rows:
+                    if max_rows is not None and idx >= max_rows:
                         break
 
                     if has_header:
                         rows.append(row)
                     else:
+                        if len(row) > len(headers):
+                            # Name the columns after the widest row returned
+                            headers.extend(
+                                f"Column_{i+1}" for i in range(len(headers), len(row))
+                            )
                         rows.append(
                             dict(zip(headers, row if isinstance(row, list) else [row]))
                         )
