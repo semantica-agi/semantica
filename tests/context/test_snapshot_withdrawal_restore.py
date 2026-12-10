@@ -479,3 +479,32 @@ def test_withdrawal_policy_rejects_a_non_string_version():
 def test_source_version_string_rendering():
     assert str(SourceVersion("docA", "1")) == "docA@1"
     assert str(SourceVersion("docA")) == "docA"
+
+
+def test_a_declaration_naming_only_the_document_covers_every_revision(tmp_path):
+    """Naming just ``source_document`` must not be looser than a bare snapshot."""
+    nodes = declared_nodes("docA", None)
+    for node in nodes:
+        del node["metadata"]["source_version"]
+    path = write_snapshot(tmp_path / "graph.json", nodes)
+
+    with pytest.raises(RestoreRefusedError) as refused:
+        live_graph().load_from_file(
+            str(path), check_withdrawals=True, provenance_store=revised_store()
+        )
+
+    assert refused.value.reason == "withdrawn_source_version"
+
+
+def test_a_declaration_naming_an_unwithdrawn_document_still_passes(tmp_path):
+    nodes = declared_nodes("docB", None)
+    for node in nodes:
+        del node["metadata"]["source_version"]
+    path = write_snapshot(tmp_path / "graph.json", nodes)
+
+    graph = live_graph()
+    graph.load_from_file(
+        str(path), check_withdrawals=True, provenance_store=revised_store()
+    )
+
+    assert set(graph.nodes) == {"a", "b"}

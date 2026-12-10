@@ -299,6 +299,23 @@ class WithdrawalPolicy:
             return False
         return withdrawal.version is None or withdrawal.version == candidate.version
 
+    @staticmethod
+    def _covers_declared(withdrawal: SourceVersion, declared: SourceVersion) -> bool:
+        """Screen a withdrawal against a binding the snapshot declares.
+
+        A declaration that names only ``source_document`` does not say which
+        revision the snapshot holds, so every withdrawal of that document
+        covers it.  ``_applies`` reads a version-less candidate as an exact
+        binding, which suits history records but would let a declaration with
+        no version through while the same snapshot without any declaration is
+        refused.
+        """
+        if withdrawal.source != declared.source:
+            return False
+        if declared.version is None:
+            return True
+        return withdrawal.version is None or withdrawal.version == declared.version
+
     def find_withdrawn(
         self,
         entity_ids: Iterable[str],
@@ -327,7 +344,7 @@ class WithdrawalPolicy:
             if entity_id in declared:
                 binding = declared[entity_id]
                 for withdrawal in withdrawn:
-                    if self._applies(withdrawal, binding):
+                    if self._covers_declared(withdrawal, binding):
                         matches[withdrawal].append(entity_id)
                 continue
 
