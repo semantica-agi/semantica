@@ -228,26 +228,61 @@ def test_detector_ignores_safe_calls(source):
     assert not _findings_in(ast.parse(source))
 
 
-def test_ohi_ingestor_validates_the_download_target_through_the_ssrf_guard():
-    """The OHI artifact download goes through a third-party SDK.
+def test_ohi_download_target_is_refused_when_it_points_at_loopback():
+    """The guard behind the OHI download must reject non-public addresses.
 
     ``OhiIngestor`` hands the artifact URL to ``ohi``'s catalog client, which
-    opens the connection itself, so the scan above cannot see the fetch. This
-    pins the compensating control: the URL is validated with
-    ``validate_url_for_request`` before it reaches the client, which resolves
-    the fixed catalog host and refuses loopback, link-local and private space.
+    opens the connection itself, so the scan above cannot see the fetch. The
+    compensating control is ``validate_url_for_request`` on that URL. An
+    earlier version of this test only looked for the call site by name, which
+    still passed once the guard stopped rejecting anything useful, so this
+    pins what the guard does instead.
     """
-    path = PACKAGE_ROOT / "ingest" / "ohi_ingestor.py"
-    tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+    from semantica.ingest.ssrf import validate_url_for_request
+    from semantica.utils.exceptions import ValidationError
 
-    read_payload = next(
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef) and node.name == "_read_payload"
-    )
-    called = [
-        node.func.id
-        for node in ast.walk(read_payload)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-    ]
-    assert "validate_url_for_request" in called
+    with pytest.raises(ValidationError):
+        validate_url_for_request("http://127.0.0.1:8080/artifact.bin")
+
+
+def test_ohi_sdk_reports_a_redirect_instead_of_following_it():
+    """Pins the assumption that lets one check cover the whole download.
+
+    ``_read_payload`` validates a single URL because ohi-sdk 0.18.7 installs a
+    ``_NoRedirect`` handler: a 3xx becomes an error the client reports rather
+    than a hop it follows. If an upgrade starts following redirects, the
+    second request below succeeds and this test fails, which points back at
+    the comment in ``ohi_ingestor.py`` that has to change with it.
+    """
+    ohi = pytest.importorskip("ohi")
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class OfferARedirect(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.startswith("/artifact"):
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+                return
+            body = b'{"served": "after a redirect"}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), OfferARedirect)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/artifact.bin"
+        with pytest.raises(ohi.CatalogException) as failure:
+            ohi.CatalogClient().get(url)
+        assert "302" in str(failure.value)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)

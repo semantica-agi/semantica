@@ -382,6 +382,13 @@ class OhiIngestor:
         # send the download to loopback, link-local or private space. A client
         # injected by the caller owns its own transport and is not second
         # guessed here.
+        #
+        # One check covers the whole download only because ohi-sdk 0.18.7
+        # builds its opener as build_opener(_NoRedirect()), whose
+        # redirect_request returns None, so any 3xx surfaces as an HTTPError
+        # the client reports as a failure rather than a hop it follows.
+        # Re-confirm that before widening the pin past <0.19: an SDK that
+        # starts following redirects would need every hop validated.
         if self._owns_client:
             validate_url_for_request(url)
         try:
