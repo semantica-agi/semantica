@@ -54,7 +54,8 @@ Example Usage:
     >>> downstream = analyzer.get_causal_chain(decision_id, "downstream", max_depth=3)
     >>> influenced = analyzer.get_influenced_decisions(decision_id)
     >>> influence_score = analyzer.get_causal_impact_score(decision_id)
-    >>> impact = analyzer.get_causal_chain(decision_id, "downstream", max_depth=5)
+    >>> # Trace a deeper downstream chain (not an aggregate impact analysis)
+    >>> downstream_chain = analyzer.get_causal_chain(decision_id, "downstream", max_depth=5)
 
 Production Use Cases:
     - Banking: Trace loan approval decisions and their impacts

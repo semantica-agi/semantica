@@ -97,7 +97,7 @@ def test_causal_example_executes_with_cypher_results():
     kg = _cypher_store(respond)
     ns = _run_example("causal_analyzer", kg=kg)
     assert [d.decision_id for d in ns["upstream"]] == ["application_001"]
-    for name in ("downstream", "influenced", "impact"):
+    for name in ("downstream", "influenced", "downstream_chain"):
         assert [d.decision_id for d in ns[name]] == ["disbursement_001"]
     assert ns["influenced"][0].metadata["influence_depth"] == 1
     # The method swallows backend errors and returns 0.0; pin a nonzero score.
