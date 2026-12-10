@@ -286,3 +286,36 @@ def test_ohi_sdk_reports_a_redirect_instead_of_following_it():
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_read_payload_calls_the_guard_before_the_client_downloads(monkeypatch):
+    """Pin the call site, not only the guard.
+
+    The two tests above show that the guard refuses loopback and that ohi-sdk
+    0.18.7 reports a 302 instead of following it. Neither notices if
+    ``_read_payload`` stops calling the guard, so deleting that line leaves
+    both green. This drives the real method with a client the ingestor owns
+    and checks the guard runs before anything is downloaded.
+    """
+    from semantica.ingest import ohi_ingestor as module
+    from semantica.utils.exceptions import ValidationError
+
+    downloaded = []
+
+    class RecordingClient:
+        def __init__(self, _config=None):
+            pass
+
+        def get(self, url):
+            downloaded.append(url)
+            return b"<rdf:RDF/>"
+
+    monkeypatch.setattr(module, "OHI_AVAILABLE", True)
+    monkeypatch.setattr(module, "CatalogClient", RecordingClient)
+
+    ingestor = module.OhiIngestor()
+    assert ingestor._owns_client is True
+
+    with pytest.raises(ValidationError):
+        ingestor._read_payload("https://127.0.0.1/artifact.bin")
+    assert downloaded == []
