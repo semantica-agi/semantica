@@ -329,14 +329,13 @@ class EmailParser:
         if email_message.is_multipart():
             for part in email_message.walk():
                 content_type = part.get_content_type()
-                content_disposition = str(part.get("Content-Disposition", ""))
 
                 # Skip attachments
-                if "attachment" in content_disposition:
+                if part.get_content_disposition() == "attachment":
                     continue
 
-                # Extract text content
-                if content_type == "text/plain":
+                # Extract text content; a later inline part must not replace it
+                if content_type == "text/plain" and not body["text"]:
                     try:
                         payload = part.get_payload(decode=True)
                         if payload:
@@ -346,7 +345,7 @@ class EmailParser:
                         self.logger.warning(f"Failed to decode text part: {e}")
 
                 # Extract HTML content
-                elif content_type == "text/html":
+                elif content_type == "text/html" and not body["html"]:
                     try:
                         payload = part.get_payload(decode=True)
                         if payload:
@@ -790,9 +789,7 @@ class EmailIngestor:
 
         if email_message.is_multipart():
             for part in email_message.walk():
-                content_disposition = str(part.get("Content-Disposition", ""))
-
-                if "attachment" in content_disposition:
+                if part.get_content_disposition() == "attachment":
                     filename = part.get_filename()
                     if filename:
                         # Decode filename
