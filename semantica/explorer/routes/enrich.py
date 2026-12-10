@@ -46,6 +46,24 @@ _LINK_PREDICTION_MAX_NODES = 10_000
 _LINK_PREDICTION_MAX_EDGES = 50_000
 _link_prediction_semaphore = asyncio.Semaphore(2)
 
+# SECURITY: Same resource guard for duplicate detection (CWE-770). Dedup
+# compares every node against every other node, so its cost grows with
+# n*(n-1)/2 pairs rather than n candidates like link prediction, and at a
+# permissive threshold the pre-filter similarity list it builds grows just as
+# fast. The node cap is therefore far below _LINK_PREDICTION_MAX_NODES.
+# Measured locally with DuplicateDetector on short random labels:
+# 800 nodes ~1.7 s / ~7 MB, 1,600 nodes ~12 s / ~26 MB, 3,200 nodes ~37 s /
+# ~105 MB, growing by ~4x per doubling. 2,000 nodes (~2M pairs) keeps a single
+# scan in the tens of seconds and well under 100 MB, and the semaphore bounds
+# how many of those can run at once. Larger graphs get a 413 before any nodes
+# are loaded (see the get_raw_counts() note above).
+_DEDUP_MAX_NODES = 2_000
+# Cap on the pairs returned in one response. A wide threshold can flag a large
+# share of all ~2M pairs, and the response would carry every one of them.
+# 1,000 is far more than anyone can review in the Entity Resolution tab.
+_DEDUP_MAX_RESULTS = 1_000
+_dedup_semaphore = asyncio.Semaphore(2)
+
 
 def _safe_dict(obj) -> dict:
     if isinstance(obj, dict):
@@ -302,35 +320,59 @@ async def detect_duplicates(
 ):
     try:
         from ...deduplication import DuplicateDetector
-
-        detector = DuplicateDetector()
-        nodes, _ = await asyncio.to_thread(session.get_nodes, skip=0, limit=999_999)
-        entities = [
-            {"id": node.get("id"), "text": node.get("content", node.get("id", "")), "type": node.get("type", "entity")}
-            for node in nodes
-        ]
-        duplicates = await asyncio.to_thread(detector.detect_duplicates, entities, threshold=body.threshold)
-        duplicate_list = duplicates if isinstance(duplicates, list) else getattr(duplicates, "duplicates", [])
-        # DuplicatePair normalizes the candidate keys to the shape the Entity
-        # Resolution tab parses and validates that it is actually present.
-        return DedupResponse(
-            duplicates=[_safe_dict(item) for item in duplicate_list],
-            total_flagged=len(duplicate_list),
-        )
     except ImportError:
         raise HTTPException(status_code=503, detail="Deduplication module not available.")
-    except ValidationError as exc:
-        # A pair that carries neither the canonical nor the legacy spelling is
-        # a server-side contract break (issue #1592), not a bad request. Fail
-        # loudly here instead of shipping rows the UI renders as 0% with empty
-        # ids, which is how #1585 went unnoticed.
-        logger.exception("Dedup response violated the DuplicatePair contract")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Dedup response violated the DuplicatePair contract: {exc}",
-        ) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=422, detail=f"Dedup scan failed: {exc}")
+
+    # SECURITY: Hold the semaphore across loading and detection so concurrent
+    # requests cannot stack O(n^2) scans in the threadpool.
+    async with _dedup_semaphore:
+        # SECURITY: Reject an oversized graph from the O(1) raw counts BEFORE
+        # get_nodes(), which normalizes the whole node set even when `limit`
+        # is smaller. This sits outside the try below so the 413 is not
+        # rewritten into a 422 by its catch-all handler.
+        total_nodes, _ = await asyncio.to_thread(session.get_raw_counts)
+        if total_nodes > _DEDUP_MAX_NODES:
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    f"Graph has {total_nodes:,} nodes; duplicate detection is capped at "
+                    f"{_DEDUP_MAX_NODES:,} nodes because it compares every pair of nodes. "
+                    "Use the semantica.deduplication module directly for large graphs."
+                ),
+            )
+
+        try:
+            detector = DuplicateDetector(max_results=_DEDUP_MAX_RESULTS)
+            nodes, _ = await asyncio.to_thread(session.get_nodes, skip=0, limit=_DEDUP_MAX_NODES)
+            entities = [
+                {"id": node.get("id"), "text": node.get("content", node.get("id", "")), "type": node.get("type", "entity")}
+                for node in nodes
+            ]
+            duplicates = await asyncio.to_thread(detector.detect_duplicates, entities, threshold=body.threshold)
+            duplicate_list = duplicates if isinstance(duplicates, list) else getattr(duplicates, "duplicates", [])
+            # Enforce the result cap here as well, in case the detector in use
+            # ignores max_results.
+            duplicate_list = list(duplicate_list)[:_DEDUP_MAX_RESULTS]
+            # DuplicatePair normalizes the candidate keys to the shape the Entity
+            # Resolution tab parses and validates that it is actually present.
+            return DedupResponse(
+                duplicates=[_safe_dict(item) for item in duplicate_list],
+                total_flagged=len(duplicate_list),
+            )
+        except ImportError:
+            raise HTTPException(status_code=503, detail="Deduplication module not available.")
+        except ValidationError as exc:
+            # A pair that carries neither the canonical nor the legacy spelling is
+            # a server-side contract break (issue #1592), not a bad request. Fail
+            # loudly here instead of shipping rows the UI renders as 0% with empty
+            # ids, which is how #1585 went unnoticed.
+            logger.exception("Dedup response violated the DuplicatePair contract")
+            raise HTTPException(
+                status_code=500,
+                detail=f"Dedup response violated the DuplicatePair contract: {exc}",
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Dedup scan failed: {exc}")
 
 
 @router.post("/api/reason", response_model=ReasoningResponse)

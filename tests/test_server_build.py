@@ -10,7 +10,59 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from semantica import server  # noqa: E402
 
-client = TestClient(server.app)
+_KEY = "test-build-key"
+_AUTH = {"X-API-Key": _KEY}
+
+client = TestClient(server.app, headers=_AUTH)
+anon_client = TestClient(server.app)
+
+
+@pytest.fixture(autouse=True)
+def _api_key(monkeypatch):
+    monkeypatch.setenv("SEMANTICA_API_KEY", _KEY)
+    monkeypatch.delenv("SEMANTICA_ALLOW_ANONYMOUS", raising=False)
+
+
+def _fail_build(*args, **kwargs):
+    raise AssertionError("build_knowledge_base must not run for an unauthenticated request")
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-API-Key": "wrong-key"}, {"X-API-Key": ""}])
+def test_build_rejects_missing_or_wrong_key(monkeypatch, headers):
+    monkeypatch.setattr(server.framework, "build_knowledge_base", _fail_build)
+
+    response = anon_client.post("/build", json={"sources": ["any.txt"]}, headers=headers)
+
+    assert response.status_code == 401
+
+
+def test_build_fails_closed_when_no_key_configured(monkeypatch):
+    monkeypatch.delenv("SEMANTICA_API_KEY", raising=False)
+    monkeypatch.setattr(server.framework, "build_knowledge_base", _fail_build)
+
+    response = client.post("/build", json={"sources": ["any.txt"]})
+
+    assert response.status_code == 503
+
+
+def test_build_allows_explicit_anonymous_opt_in(monkeypatch):
+    monkeypatch.setenv("SEMANTICA_ALLOW_ANONYMOUS", "true")
+    monkeypatch.setattr(
+        server.framework, "build_knowledge_base", lambda sources, **kw: {"count": 1}
+    )
+
+    response = anon_client.post("/build", json={"sources": ["any.txt"]})
+
+    assert response.status_code == 200
+
+
+def test_build_auth_does_not_depend_on_explorer_extras():
+    # /build must be protected even when the Explorer package failed to import.
+    from semantica.utils import api_auth
+
+    assert server.require_auth is api_auth.require_auth
+    route = next(r for r in server.app.routes if getattr(r, "path", None) == "/build")
+    assert any(d.call is api_auth.require_auth for d in route.dependant.dependencies)
 
 
 def test_build_with_missing_source_returns_error():
