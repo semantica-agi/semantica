@@ -14,6 +14,7 @@ import pytest
 
 import semantica.ingest as ingest_package
 from semantica.ingest import ohi_ingestor as ohi_ingestor_module
+from semantica.ingest import ssrf as ssrf_module
 from semantica.ingest.ohi_ingestor import OhiIngestor
 from semantica.utils.exceptions import ProcessingError, ValidationError
 
@@ -272,6 +273,55 @@ def test_ingest_rejects_artifact_urls_outside_https_api_ohi_dev(url):
         ingestor.ingest_ontology("w3c/prov-o@2013")
 
     assert client.fetched == []
+
+
+def test_an_injected_client_does_not_resolve_the_catalog_host(monkeypatch):
+    # A caller that passes a client owns its transport, and tests must stay
+    # offline, so the guard must not resolve DNS on that path.
+    def _unexpected(hostname):
+        raise AssertionError(f"injected clients must not resolve {hostname!r}")
+
+    monkeypatch.setattr(ssrf_module, "_hostname_resolves_to_blocked", _unexpected)
+    ingestor = OhiIngestor(client=FakeCatalogClient())
+
+    ontology = ingestor.ingest_ontology("w3c/prov-o@2013")
+
+    assert [cls["name"] for cls in ontology.data["classes"]] == ["Dog"]
+
+
+def _ingestor_owning_its_client(monkeypatch, client):
+    """Build the ingestor a caller with no injected client gets."""
+    monkeypatch.setattr(ohi_ingestor_module, "OHI_AVAILABLE", True)
+    monkeypatch.setattr(
+        ohi_ingestor_module, "CatalogClient", lambda config=None: client
+    )
+    return OhiIngestor()
+
+
+def test_a_catalog_owned_client_refuses_a_host_resolving_to_private_space(monkeypatch):
+    client = FakeCatalogClient()
+    ingestor = _ingestor_owning_its_client(monkeypatch, client)
+    monkeypatch.setattr(
+        ssrf_module, "_hostname_resolves_to_blocked", lambda hostname: True
+    )
+
+    with pytest.raises(ValidationError, match="blocked"):
+        ingestor.ingest_ontology("w3c/prov-o@2013")
+
+    assert client.fetched == []
+
+
+def test_a_catalog_owned_client_downloads_from_a_public_host(monkeypatch):
+    client = FakeCatalogClient()
+    ingestor = _ingestor_owning_its_client(monkeypatch, client)
+    monkeypatch.setattr(
+        ssrf_module, "_hostname_resolves_to_blocked", lambda hostname: False
+    )
+
+    ontology = ingestor.ingest_ontology("w3c/prov-o@2013")
+
+    assert client.fetched == [ARTIFACT_URL]
+    assert [cls["name"] for cls in ontology.data["classes"]] == ["Dog"]
 
 
 def test_ingest_rejects_a_size_mismatch_before_parsing():

@@ -49,6 +49,7 @@ from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
 from .ontology_ingestor import OntologyData, OntologyIngestor
+from .ssrf import validate_url_for_request
 
 try:
     import ohi as _ohi
@@ -144,6 +145,7 @@ class OhiIngestor:
 
         if client is not None:
             self.client = client
+            self._owns_client = False
             return
 
         if not OHI_AVAILABLE:
@@ -163,6 +165,7 @@ class OhiIngestor:
                 raise ValidationError("timeout_ms must be positive")
             catalog_config = _ohi.CatalogConfig(timeout_ms=timeout_ms)
         self.client = CatalogClient(catalog_config)
+        self._owns_client = True
 
     def search(
         self,
@@ -373,6 +376,14 @@ class OhiIngestor:
             )
 
     def _read_payload(self, url: str) -> bytes:
+        # The catalog client opens the connection itself, so its transport is
+        # invisible to semantica/ingest/ssrf.py. Resolve the fixed catalog host
+        # before handing the URL over: a poisoned resolver must not be able to
+        # send the download to loopback, link-local or private space. A client
+        # injected by the caller owns its own transport and is not second
+        # guessed here.
+        if self._owns_client:
+            validate_url_for_request(url)
         try:
             payload = self.client.get(url)
         except _CATALOG_ERRORS as exc:
