@@ -566,3 +566,49 @@ def test_whitespace_primary_falls_back_to_explorer_env(monkeypatch, tmp_path):
         assert manager.storage.db_path == str(db_path)
     finally:
         session.reset_provenance_manager()
+
+
+def test_unexpected_failure_keeps_response_shape_and_hides_exception_text():
+    """The generic failure path must return the documented fields, not leak the error."""
+    from semantica_mcp.mcp.tools.export import handle_get_provenance
+
+    class ExplodingManager:
+        def get_lineage(self, entity_id):
+            raise RuntimeError("disk image /var/lib/secret/provenance.db is corrupt")
+
+        def get_provenance(self, entity_id):
+            raise AssertionError("get_provenance must not run after get_lineage failed")
+
+    with patch(
+        "semantica_mcp.mcp.tools.export.get_provenance_manager",
+        return_value=ExplodingManager(),
+    ):
+        result = handle_get_provenance({"entity_id": "apple_inc"})
+
+    assert result["status"] == "error"
+    assert result["node_id"] == "apple_inc"
+    assert result["provenance"] == []
+    assert result["count"] == 0
+    assert result["lineage"] == []
+    assert result["lineage_count"] == 0
+    assert result["sources"] == []
+    assert "/var/lib/secret" not in json.dumps(result)
+
+
+def test_unexpected_failure_omits_sources_when_metadata_disabled():
+    from semantica_mcp.mcp.tools.export import handle_get_provenance
+
+    class ExplodingManager:
+        def get_lineage(self, entity_id):
+            raise RuntimeError("boom")
+
+    with patch(
+        "semantica_mcp.mcp.tools.export.get_provenance_manager",
+        return_value=ExplodingManager(),
+    ):
+        result = handle_get_provenance(
+            {"entity_id": "apple_inc", "include_metadata": False}
+        )
+
+    assert result["status"] == "error"
+    assert "sources" not in result

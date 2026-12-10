@@ -278,9 +278,23 @@ def handle_get_provenance(args: dict) -> dict:
         if include_metadata:
             payload["sources"] = []
         return payload
-    except Exception as exc:
+    except Exception:
+        # An unexpected failure keeps the same response shape as the handled
+        # statuses so callers can parse it without branching, and the
+        # exception text stays in the server log: it can carry database paths.
         log.exception("get_provenance failed")
-        return {"error": str(exc), "provenance": []}
+        payload = {
+            "node_id": node_id,
+            "provenance": [],
+            "count": 0,
+            "lineage": [],
+            "lineage_count": 0,
+            "status": "error",
+            "error": "Provenance lookup failed",
+        }
+        if include_metadata:
+            payload["sources"] = []
+        return payload
 
 
 EXPORT_TOOLS = [

@@ -168,8 +168,9 @@ The MCP server is included in the base install: no extras required.
 | `not_configured` | Neither provenance environment variable is set (blank/whitespace values count as unset). |
 | `invalid_store` | A path is configured but the database file is missing or unreadable. |
 | `integrity_failed` | Records or lineage were returned, but per-entry checksum verification failed. Treat the payload as untrusted. |
+| `error` | The lookup failed unexpectedly. The message is in the server log, not in the response. |
 
-`include_metadata` (default `true`) controls the derived `sources` list; it does not strip `metadata` from individual provenance or lineage records. `provenance` contains the current record(s); `lineage` contains the full `get_lineage()` chain. `first_seen` and `last_updated` are lineage-wide aggregates. Invalidated records remain visible with `invalidated: true`. `invalid_store` responses set `isError: true`; the other statuses do not.
+`include_metadata` (default `true`) controls the derived `sources` list; it does not strip `metadata` from individual provenance or lineage records. `provenance` contains the current record(s); `lineage` contains the full `get_lineage()` chain. `first_seen` and `last_updated` are lineage-wide aggregates. Invalidated records remain visible with `invalidated: true`. `invalid_store` and `error` responses set `isError: true`; the other statuses do not.
 
 ### Opt-in file refresh
 
