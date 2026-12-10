@@ -228,26 +228,107 @@ def test_detector_ignores_safe_calls(source):
     assert not _findings_in(ast.parse(source))
 
 
-def test_ohi_ingestor_validates_the_download_target_through_the_ssrf_guard():
-    """The OHI artifact download goes through a third-party SDK.
+def test_ohi_download_target_is_refused_when_it_points_at_loopback():
+    """The guard behind the OHI download must reject non-public addresses.
 
     ``OhiIngestor`` hands the artifact URL to ``ohi``'s catalog client, which
-    opens the connection itself, so the scan above cannot see the fetch. This
-    pins the compensating control: the URL is validated with
-    ``validate_url_for_request`` before it reaches the client, which resolves
-    the fixed catalog host and refuses loopback, link-local and private space.
+    opens the connection itself, so the scan above cannot see the fetch. The
+    compensating control is ``validate_url_for_request`` on that URL. An
+    earlier version of this test only looked for the call site by name, which
+    still passed once the guard stopped rejecting anything useful, so this
+    pins what the guard does instead.
     """
-    path = PACKAGE_ROOT / "ingest" / "ohi_ingestor.py"
-    tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+    from semantica.ingest.ssrf import validate_url_for_request
+    from semantica.utils.exceptions import ValidationError
 
-    read_payload = next(
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef) and node.name == "_read_payload"
-    )
-    called = [
-        node.func.id
-        for node in ast.walk(read_payload)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-    ]
-    assert "validate_url_for_request" in called
+    with pytest.raises(ValidationError):
+        validate_url_for_request("http://127.0.0.1:8080/artifact.bin")
+
+
+def test_ohi_sdk_reports_a_redirect_instead_of_following_it(monkeypatch):
+    """Pins the assumption that lets one check cover the whole download.
+
+    ``_read_payload`` validates a single URL because ohi-sdk 0.18.7 installs a
+    ``_NoRedirect`` handler: a 3xx becomes an error the client reports rather
+    than a hop it follows. If an upgrade starts following redirects, the
+    second request below succeeds and this test fails, which points back at
+    the comment in ``ohi_ingestor.py`` that has to change with it.
+
+    urllib reads the proxy environment on every call, so a machine that sets
+    ``http_proxy`` and not ``no_proxy`` would send this request to the proxy
+    and fail with a connection error instead of a 302. Bypass loopback for
+    both spellings, and assert the local server was the one that answered, so
+    a proxy cannot make this test pass or fail for the wrong reason.
+    """
+    ohi = pytest.importorskip("ohi")
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    seen = []
+
+    class OfferARedirect(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            if self.path.startswith("/artifact"):
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+                return
+            body = b'{"served": "after a redirect"}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), OfferARedirect)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/artifact.bin"
+        with pytest.raises(ohi.CatalogException) as failure:
+            ohi.CatalogClient().get(url)
+        assert seen == ["/artifact.bin"], seen
+        assert "302" in str(failure.value)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_read_payload_calls_the_guard_before_the_client_downloads(monkeypatch):
+    """Pin the call site, not only the guard.
+
+    The two tests above show that the guard refuses loopback and that ohi-sdk
+    0.18.7 reports a 302 instead of following it. Neither notices if
+    ``_read_payload`` stops calling the guard, so deleting that line leaves
+    both green. This drives the real method with a client the ingestor owns
+    and checks the guard runs before anything is downloaded.
+    """
+    from semantica.ingest import ohi_ingestor as module
+    from semantica.utils.exceptions import ValidationError
+
+    downloaded = []
+
+    class RecordingClient:
+        def __init__(self, _config=None):
+            pass
+
+        def get(self, url):
+            downloaded.append(url)
+            return b"<rdf:RDF/>"
+
+    monkeypatch.setattr(module, "OHI_AVAILABLE", True)
+    monkeypatch.setattr(module, "CatalogClient", RecordingClient)
+
+    ingestor = module.OhiIngestor()
+    assert ingestor._owns_client is True
+
+    with pytest.raises(ValidationError):
+        ingestor._read_payload("https://127.0.0.1/artifact.bin")
+    assert downloaded == []
