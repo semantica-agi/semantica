@@ -139,5 +139,57 @@ class TestSeedDataManager(unittest.TestCase):
                 self.assertIn(extracted_only, relationships)
 
 
+    def test_integrate_with_extracted_merges_nested_properties(self):
+        """A shallow spread replaces the whole properties block.
+
+        The seed carries role and since, the extracted record carries
+        confidence and source, so the merged record has to keep all four.
+        """
+        seed_data = {
+            "entities": [
+                {"id": "alice", "properties": {"role": "Engineer", "since": "2019"}}
+            ],
+            "relationships": [
+                {
+                    "source_id": "alice",
+                    "target_id": "acme",
+                    "type": "WORKS_FOR",
+                    "properties": {"role": "Engineer"},
+                }
+            ],
+        }
+        extracted_data = {
+            "entities": [
+                {
+                    "id": "alice",
+                    "properties": {"confidence": 0.92},
+                    "source": "doc1",
+                }
+            ],
+            "relationships": [
+                {
+                    "source_id": "alice",
+                    "target_id": "acme",
+                    "type": "WORKS_FOR",
+                    "properties": {"confidence": 0.92},
+                }
+            ],
+        }
+
+        integrated = self.manager.integrate_with_extracted(
+            seed_data, extracted_data, merge_strategy="merge"
+        )
+
+        entity = integrated["entities"][0]
+        self.assertEqual(entity["properties"]["role"], "Engineer")
+        self.assertEqual(entity["properties"]["since"], "2019")
+        self.assertEqual(entity["properties"]["confidence"], 0.92)
+        self.assertEqual(entity["source"], "doc1")
+
+        relationship = integrated["relationships"][0]
+        self.assertEqual(relationship["properties"]["role"], "Engineer")
+        self.assertEqual(relationship["properties"]["confidence"], 0.92)
+
+
 if __name__ == "__main__":
     unittest.main()
