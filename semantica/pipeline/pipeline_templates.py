@@ -16,11 +16,95 @@ Main Classes:
     - PipelineTemplateManager: Pipeline template management system
     - PipelineTemplate: Dataclass for pipeline template definition
 
+Main Methods:
+    - PipelineTemplateManager.list_templates(): List registered template names
+    - PipelineTemplateManager.get_template(): Return the template registered under a name
+    - PipelineTemplateManager.get_template_info(): Return a summary dict for a template
+    - PipelineTemplateManager.create_pipeline_from_template(): Return a seeded PipelineBuilder
+    - PipelineTemplateManager.register_template(): Add a template to the registry
+
 Example Usage:
-    >>> from semantica.pipeline import PipelineTemplateManager
+    >>> from semantica.pipeline import (
+    ...     ExecutionEngine,
+    ...     PipelineTemplate,
+    ...     PipelineTemplateManager,
+    ... )
+
     >>> manager = PipelineTemplateManager()
-    >>> template = manager.get_template("knowledge_graph")
-    >>> pipeline = manager.create_from_template("knowledge_graph", config={})
+    >>> manager.list_templates(category="knowledge_graph")
+    ['kg_construction']
+    >>> template = manager.get_template("kg_construction")
+    >>> [step["name"] for step in template.steps[:3]]
+    ['ingest_sources', 'extract_entities', 'extract_relations']
+    >>> [step["name"] for step in template.steps[3:]]
+    ['deduplicate', 'resolve_conflicts', 'build_graph']
+
+    >>> # Templates carry no handlers, and register_step_handler() only binds steps
+    >>> # that are added later, so attach handlers to the builder's existing steps
+    >>> # by step type. Steps left without a handler pass their input through.
+    >>> def ingest(data, sources):
+    ...     return {"sources": list(sources), "trace": ["ingest_sources"]}
+    >>> def extract(data, entities=False, relations=False):
+    ...     kind = "entities" if entities else "relations"
+    ...     found = [f"{source}:{kind}" for source in data["sources"]]
+    ...     return {**data, kind: found, "trace": data["trace"] + [kind]}
+    >>> def build_kg(data):
+    ...     graph = {"nodes": data["entities"], "edges": data["relations"]}
+    ...     return {**data, "graph": graph, "trace": data["trace"] + ["build_graph"]}
+
+    >>> # create_pipeline_from_template() returns a PipelineBuilder, not a Pipeline.
+    >>> # Overrides are keyed by step name (merged into that step's config) or by
+    >>> # "pipeline_config" (merged into the pipeline config).
+    >>> builder = manager.create_pipeline_from_template(
+    ...     "kg_construction",
+    ...     pipeline_config={"parallelism": 1},
+    ...     ingest_sources={"sources": ["a.pdf", "b.md"]},
+    ... )
+    >>> handlers = {"ingest": ingest, "extract": extract, "build_kg": build_kg}
+    >>> for step in builder.steps:
+    ...     step.handler = handlers.get(step.step_type)
+    >>> pipeline = builder.build("kg_from_template")
+    >>> pipeline.config, pipeline.steps[0].config
+    ({'parallelism': 1}, {'sources': ['a.pdf', 'b.md']})
+
+    >>> result = ExecutionEngine().execute_pipeline(pipeline)
+    >>> (result.success, result.metrics["steps_executed"])
+    (True, 6)
+    >>> result.output["trace"]
+    ['ingest_sources', 'entities', 'relations', 'build_graph']
+    >>> result.output["graph"]["nodes"]
+    ['a.pdf:entities', 'b.md:entities']
+
+    >>> # Register a custom template, then build from it with a step override.
+    >>> manager.register_template(
+    ...     PipelineTemplate(
+    ...         name="sum_values",
+    ...         description="Drop small values and sum the rest",
+    ...         steps=[
+    ...             {"name": "keep", "type": "keep", "config": {"minimum": 0}},
+    ...             {"name": "total", "type": "total", "dependencies": ["keep"]},
+    ...         ],
+    ...         metadata={"category": "math"},
+    ...     )
+    ... )
+    >>> manager.list_templates(category="math")
+    ['sum_values']
+    >>> manager.get_template_info("sum_values")["step_count"]
+    2
+    >>> sum_builder = manager.create_pipeline_from_template(
+    ...     "sum_values", keep={"minimum": 2}
+    ... )
+    >>> def keep_at_least(values, minimum):
+    ...     return [value for value in values if value >= minimum]
+    >>> sum_handlers = {"keep": keep_at_least, "total": sum}
+    >>> for step in sum_builder.steps:
+    ...     step.handler = sum_handlers[step.step_type]
+    >>> sum_pipeline = sum_builder.build("sum_values")
+    >>> sum_pipeline.steps[0].config
+    {'minimum': 2}
+    >>> sum_result = ExecutionEngine().execute_pipeline(sum_pipeline, data=[1, 2, 3, 4])
+    >>> (sum_result.success, sum_result.output)
+    (True, 9)
 
 Author: Semantica Contributors
 License: MIT
