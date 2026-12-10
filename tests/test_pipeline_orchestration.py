@@ -362,6 +362,69 @@ def test_template_manager_create_pipeline(template_manager):
     ingest_step = next(s for s in pipeline.steps if s.name == "ingest")
     assert ingest_step.config["source"] == "custom_source"
 
+def test_template_manager_create_pipeline_does_not_mutate_template(template_manager):
+    template = template_manager.get_template("document_processing")
+    original_ingest_config = dict(template.steps[0]["config"])
+
+    pipeline = template_manager.create_pipeline_from_template(
+        "document_processing", ingest={"source": "custom_source"}
+    ).build()
+
+    ingest_step = next(s for s in pipeline.steps if s.name == "ingest")
+    assert ingest_step.config["source"] == "custom_source"
+    assert template.steps[0]["config"] == original_ingest_config
+
+    fresh_ingest_step = next(
+        s
+        for s in template_manager.create_pipeline_from_template("document_processing")
+        .build()
+        .steps
+        if s.name == "ingest"
+    )
+    assert fresh_ingest_step.config["source"] == "documents/"
+
+
+def test_connecting_a_built_pipeline_leaves_the_template_dependencies_alone(
+    template_manager,
+):
+    """connect_steps appends to the step's dependency list in place.
+
+    The template handed its own list to the builder, so the append landed in
+    the template as well and every later build carried the extra edge.
+    """
+    template = template_manager.get_template("document_processing")
+    build_kg_config = next(s for s in template.steps if s["name"] == "build_kg")
+    original_dependencies = list(build_kg_config["dependencies"])
+
+    builder = template_manager.create_pipeline_from_template("document_processing")
+    builder.connect_steps("parse", "build_kg")
+    first = builder.build()
+    assert next(
+        s for s in first.steps if s.name == "build_kg"
+    ).dependencies == original_dependencies + ["parse"]
+
+    assert build_kg_config["dependencies"] == original_dependencies
+
+    rebuilt = template_manager.create_pipeline_from_template("document_processing")
+    build_kg_step = next(s for s in rebuilt.build().steps if s.name == "build_kg")
+    assert build_kg_step.dependencies == original_dependencies
+
+
+def test_step_config_does_not_share_nested_values_with_the_template(
+    template_manager,
+):
+    """A shallow copy still shares the lists and dicts inside config."""
+    template = template_manager.get_template("document_processing")
+    parse_config = next(s for s in template.steps if s["name"] == "parse")
+    original_formats = list(parse_config["config"]["formats"])
+
+    builder = template_manager.create_pipeline_from_template("document_processing")
+    parse_step = next(s for s in builder.steps if s.name == "parse")
+    parse_step.config["formats"].append("txt")
+
+    assert parse_config["config"]["formats"] == original_formats
+
+
 def test_template_manager_register_template(template_manager):
     new_template = PipelineTemplate(
         name="custom_template",
