@@ -160,6 +160,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Qdrant backend: `count()` and `update_vectors()` raised `NotImplementedError`, and a new process could not read an existing collection** (fixes #2334) by @giovannimanzoni
+  - New `QdrantStore.count()` returns Qdrant's exact point count, so `VectorStore.count()` and the `VectorManager` statistics and maintenance built on it work on Qdrant. A collection that does not exist raises instead of reading as empty.
+  - New `QdrantStore.update()` backs `VectorStore.update_vectors()` with the `PgVectorStore.update()` contract: only existing points change (an unknown ID is skipped, not created by an upsert), new vectors keep the payload, new metadata replaces it, and the matched IDs come back in request order. UUIDs match in any letter case, and an integer point ID matches in the string form `iter_all()`/`iter_vectors()` emit (`"1"` updates point 1). All changes are sent as one `batch_update_points()` request. Qdrant has no multi-operation transactions, so a failed batch can leave part of the update applied, and the `ProcessingError` says so (`PgVectorStore.update()` rolls back instead).
+  - `get_vector()`, `get_metadata()`, `filter_by_metadata()`, `iter_all()`, `delete_vectors()` and `get_stats()` attach the configured collection when it already exists. Only writes and searches did before, so a new process got `None` from `get_vector()` for stored points and `Collection not initialized` from `iter_vectors()` until it had searched once. Reads never create a collection.
+  - `scan_vectors()` stays unimplemented on Qdrant by design (#1265): enumeration goes through `iter_all()`. New `tests/vector_store/test_qdrant_count_update_reopen.py`
+
 - **soupsieve 2.9.2 → 4.1.1 and tornado 6.6 → 6.6.1 clear the remaining audit advisories** (supersedes #2257, #2260; fixes #2251): soupsieve 4.0.0 fixes CVE-2026-126190 and 2.10.0 fixes CVE-2026-126192, and every soupsieve 4.x release declares `requires-python >=3.11.5`, so the project floor moves with the bump. Only the two packages and the two pre-3.11 backports (`async-timeout`, `tomli`) change in `requirements-ci.txt`, and `uv.lock` is regenerated from the same target.
 
 - **Failed identical-input BridgeAxiom retries could report provenance as recorded** (fixes #2154)
