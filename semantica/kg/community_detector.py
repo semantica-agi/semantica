@@ -662,19 +662,26 @@ class CommunityDetector:
         One community over the whole graph scores 0. The penalty for the
         random null model is applied to every node in a community, including
         nodes that do not share an edge.
-        """
-        twice_edges = sum(len(neighbors) for neighbors in adjacency.values())
-        if twice_edges == 0:
-            return 0.0
 
+        The adjacency list stores a self loop once, while the modularity
+        formula counts it as two stubs on the same node. Counting it once
+        understates both the degree and the internal edges, which moves the
+        score away from the reference value.
+        """
+        twice_edges = 0
         internal_stubs: Dict[Any, int] = defaultdict(int)
         degree_sum: Dict[Any, int] = defaultdict(int)
         for node, neighbors in adjacency.items():
             community = node_communities.get(node)
-            degree_sum[community] += len(neighbors)
             for neighbor in neighbors:
+                stubs = 2 if neighbor == node else 1
+                twice_edges += stubs
+                degree_sum[community] += stubs
                 if node_communities.get(neighbor) == community:
-                    internal_stubs[community] += 1
+                    internal_stubs[community] += stubs
+
+        if twice_edges == 0:
+            return 0.0
 
         modularity = 0.0
         for community, total_degree in degree_sum.items():
