@@ -143,161 +143,143 @@ class SemanticChunker:
             )
             raise
 
-    def _chunk_with_spacy(self, text: str, **options) -> List[Chunk]:
-        """Chunk text using spaCy."""
-        chunks = []
+    @staticmethod
+    def _strip_span(text: str, start: int, end: int) -> Tuple[int, int]:
+        """Trim leading and trailing whitespace indices from a text span."""
+        while start < end and text[start].isspace():
+            start += 1
+        while end > start and text[end - 1].isspace():
+            end -= 1
+        return start, end
 
-        # Process text with spaCy
-        doc = self.nlp(text)
+    @classmethod
+    def _split_spans(
+        cls, text: str, separator_pattern: str
+    ) -> List[Tuple[int, int]]:
+        """Split text by regex separator pattern into stripped (start, end) spans."""
+        spans: List[Tuple[int, int]] = []
+        cursor = 0
+        for match in re.finditer(separator_pattern, text):
+            start, end = cls._strip_span(text, cursor, match.start())
+            if start < end:
+                spans.append((start, end))
+            cursor = match.end()
+        start, end = cls._strip_span(text, cursor, len(text))
+        if start < end:
+            spans.append((start, end))
+        return spans
 
-        # Split by sentences first
-        sentences = [sent.text for sent in doc.sents]
-
-        current_chunk_text = ""
-        current_start = 0
-        chunk_start = 0
-
-        for sentence in sentences:
-            sentence_text = sentence.strip()
-            if not sentence_text:
-                continue
-
-            # Check if adding this sentence would exceed chunk size
-            potential_chunk = (
-                current_chunk_text + " " + sentence_text
-                if current_chunk_text
-                else sentence_text
-            )
-
-            if len(potential_chunk) <= self.chunk_size or not current_chunk_text:
-                # Add sentence to current chunk
-                current_chunk_text = potential_chunk
-                current_start += len(sentence_text) + 1
+    def _spacy_sentence_spans(
+        self, text: str, doc: Any
+    ) -> List[Tuple[int, int]]:
+        """Extract stripped (start, end) character spans from spaCy sentences."""
+        spans: List[Tuple[int, int]] = []
+        cursor = 0
+        for sent in doc.sents:
+            sent_text = sent.text
+            start_char = getattr(sent, "start_char", None)
+            end_char = getattr(sent, "end_char", None)
+            if (
+                isinstance(start_char, int)
+                and isinstance(end_char, int)
+                and 0 <= start_char <= end_char <= len(text)
+                and text[start_char:end_char] == sent_text
+            ):
+                raw_start, raw_end = start_char, end_char
             else:
-                # Save current chunk and start new one
-                chunk_text = current_chunk_text.strip()
-                if chunk_text:
-                    # Find actual start position in original text
-                    start_pos = text.find(chunk_text[:50], chunk_start)
-                    end_pos = start_pos + len(chunk_text)
+                stripped = sent_text.strip()
+                if not stripped:
+                    continue
+                found = text.find(stripped, cursor)
+                if found < 0:
+                    continue
+                raw_start, raw_end = found, found + len(stripped)
 
-                    chunks.append(
-                        Chunk(
-                            text=chunk_text,
-                            start_index=start_pos if start_pos >= 0 else chunk_start,
-                            end_index=end_pos,
-                            metadata={
-                                "sentence_count": len(re.split(r"[.!?]+", chunk_text)),
-                                "token_count": len(self.nlp(chunk_text)),
-                            },
-                        )
+            start, end = self._strip_span(text, raw_start, raw_end)
+            if start < end:
+                spans.append((start, end))
+                cursor = end
+        return spans
+
+    def _group_spans_with_overlap(
+        self,
+        text: str,
+        spans: List[Tuple[int, int]],
+        metadata_fn: Any,
+    ) -> List[Chunk]:
+        """Group contiguous (start, end) spans up to chunk_size with overlap."""
+        chunks: List[Chunk] = []
+        group_start: Optional[int] = None
+        group_end = 0
+
+        def emit_chunk(raw_start: int, raw_end: int) -> Tuple[int, int]:
+            start, end = self._strip_span(text, raw_start, raw_end)
+            if start < end:
+                chunk_text = text[start:end]
+                chunks.append(
+                    Chunk(
+                        text=chunk_text,
+                        start_index=start,
+                        end_index=end,
+                        metadata=metadata_fn(chunk_text),
                     )
-
-                # Start new chunk with overlap
-                if self.chunk_overlap > 0:
-                    # Include last part of previous chunk as overlap
-                    overlap_text = current_chunk_text[-self.chunk_overlap :]
-                    current_chunk_text = overlap_text + " " + sentence_text
-                    chunk_start = text.find(overlap_text[:50], max(0, chunk_start))
-                else:
-                    current_chunk_text = sentence_text
-                    chunk_start = text.find(sentence_text[:50], max(0, chunk_start))
-                current_start = len(current_chunk_text)
-
-        # Add final chunk
-        if current_chunk_text.strip():
-            start_pos = text.find(current_chunk_text[:50], chunk_start)
-            end_pos = (
-                start_pos + len(current_chunk_text.strip())
-                if start_pos >= 0
-                else len(text)
-            )
-
-            chunks.append(
-                Chunk(
-                    text=current_chunk_text.strip(),
-                    start_index=start_pos if start_pos >= 0 else chunk_start,
-                    end_index=end_pos,
-                    metadata={
-                        "sentence_count": len(re.split(r"[.!?]+", current_chunk_text)),
-                        "token_count": len(self.nlp(current_chunk_text.strip())),
-                    },
                 )
-            )
+            return start, end
+
+        for span_start, span_end in spans:
+            if group_start is None:
+                group_start = span_start
+                group_end = span_end
+            elif span_end - group_start <= self.chunk_size:
+                group_end = span_end
+            else:
+                emitted_start, emitted_end = emit_chunk(group_start, group_end)
+                if self.chunk_overlap > 0 and emitted_start < emitted_end:
+                    overlap_start = max(
+                        emitted_start, emitted_end - self.chunk_overlap
+                    )
+                    overlap_start, _ = self._strip_span(
+                        text, overlap_start, emitted_end
+                    )
+                    group_start = (
+                        overlap_start
+                        if overlap_start < emitted_end
+                        else span_start
+                    )
+                else:
+                    group_start = span_start
+                group_end = span_end
+
+        if group_start is not None:
+            emit_chunk(group_start, group_end)
 
         return chunks
+
+    def _chunk_with_spacy(self, text: str, **options) -> List[Chunk]:
+        """Chunk text using spaCy."""
+        doc = self.nlp(text)
+        sentence_spans = self._spacy_sentence_spans(text, doc)
+
+        return self._group_spans_with_overlap(
+            text,
+            sentence_spans,
+            lambda chunk_text: {
+                "sentence_count": len(re.split(r"[.!?]+", chunk_text)),
+                "token_count": len(self.nlp(chunk_text)),
+            },
+        )
 
     def _chunk_fallback(self, text: str, **options) -> List[Chunk]:
         """Fallback chunking without spaCy."""
-        chunks = []
+        para_spans = self._split_spans(text, r"\n\n")
 
-        # Split by paragraphs first
-        paragraphs = text.split("\n\n")
-
-        current_chunk_text = ""
-        chunk_start = 0
-
-        for para in paragraphs:
-            para = para.strip()
-            if not para:
-                continue
-
-            potential_chunk = (
-                current_chunk_text + "\n\n" + para if current_chunk_text else para
-            )
-
-            if len(potential_chunk) <= self.chunk_size or not current_chunk_text:
-                current_chunk_text = potential_chunk
-            else:
-                # Save current chunk
-                chunk_text = current_chunk_text.strip()
-                if chunk_text:
-                    start_pos = text.find(chunk_text[:50], chunk_start)
-                    end_pos = (
-                        start_pos + len(chunk_text)
-                        if start_pos >= 0
-                        else chunk_start + len(chunk_text)
-                    )
-
-                    chunks.append(
-                        Chunk(
-                            text=chunk_text,
-                            start_index=start_pos if start_pos >= 0 else chunk_start,
-                            end_index=end_pos,
-                            metadata={
-                                "paragraph_count": current_chunk_text.count("\n\n") + 1
-                            },
-                        )
-                    )
-
-                # Start new chunk with overlap
-                if self.chunk_overlap > 0:
-                    overlap_text = current_chunk_text[-self.chunk_overlap :]
-                    current_chunk_text = overlap_text + "\n\n" + para
-                    chunk_start = text.find(overlap_text[:50], max(0, chunk_start))
-                else:
-                    current_chunk_text = para
-                    chunk_start = text.find(para[:50], max(0, chunk_start))
-
-        # Add final chunk
-        if current_chunk_text.strip():
-            start_pos = text.find(current_chunk_text[:50], chunk_start)
-            end_pos = (
-                start_pos + len(current_chunk_text.strip())
-                if start_pos >= 0
-                else len(text)
-            )
-
-            chunks.append(
-                Chunk(
-                    text=current_chunk_text.strip(),
-                    start_index=start_pos if start_pos >= 0 else chunk_start,
-                    end_index=end_pos,
-                    metadata={"paragraph_count": current_chunk_text.count("\n\n") + 1},
-                )
-            )
-
-        return chunks
+        return self._group_spans_with_overlap(
+            text,
+            para_spans,
+            lambda chunk_text: {
+                "paragraph_count": chunk_text.count("\n\n") + 1,
+            },
+        )
 
     def chunk_by_sentences(self, text: str, max_sentences: int = 5) -> List[Chunk]:
         """
@@ -310,54 +292,34 @@ class SemanticChunker:
         Returns:
             list: List of chunks
         """
-        # Split sentences using regex
-        sentences = re.split(r"(?<=[.!?])\s+", text)
+        if not text:
+            return []
 
-        chunks = []
-        current_chunk = []
-        chunk_start = 0
+        sentence_spans = self._split_spans(text, r"(?<=[.!?])\s+")
 
-        for sentence in sentences:
-            sentence = sentence.strip()
-            if not sentence:
-                continue
+        chunks: List[Chunk] = []
+        current_spans: List[Tuple[int, int]] = []
 
-            current_chunk.append(sentence)
-
-            if len(current_chunk) >= max_sentences:
-                chunk_text = " ".join(current_chunk)
-                start_pos = text.find(chunk_text[:50], chunk_start)
-                end_pos = (
-                    start_pos + len(chunk_text)
-                    if start_pos >= 0
-                    else chunk_start + len(chunk_text)
-                )
-
-                chunks.append(
-                    Chunk(
-                        text=chunk_text,
-                        start_index=start_pos if start_pos >= 0 else chunk_start,
-                        end_index=end_pos,
-                        metadata={"sentence_count": len(current_chunk)},
-                    )
-                )
-
-                chunk_start = end_pos
-                current_chunk = []
-
-        # Add remaining sentences
-        if current_chunk:
-            chunk_text = " ".join(current_chunk)
-            start_pos = text.find(chunk_text[:50], chunk_start)
-            end_pos = start_pos + len(chunk_text) if start_pos >= 0 else len(text)
-
+        def append_sentence_chunk(spans: List[Tuple[int, int]]) -> None:
+            chunk_start = spans[0][0]
+            chunk_end = spans[-1][1]
             chunks.append(
                 Chunk(
-                    text=chunk_text,
-                    start_index=start_pos if start_pos >= 0 else chunk_start,
-                    end_index=end_pos,
-                    metadata={"sentence_count": len(current_chunk)},
+                    text=text[chunk_start:chunk_end],
+                    start_index=chunk_start,
+                    end_index=chunk_end,
+                    metadata={"sentence_count": len(spans)},
                 )
             )
+
+        for span in sentence_spans:
+            current_spans.append(span)
+
+            if len(current_spans) >= max_sentences:
+                append_sentence_chunk(current_spans)
+                current_spans = []
+
+        if current_spans:
+            append_sentence_chunk(current_spans)
 
         return chunks

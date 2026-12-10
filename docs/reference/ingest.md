@@ -34,6 +34,7 @@ icon: "database"
 | `XMLIngestor` | XXE-safe XML parsing with optional XSD schema validation |
 | `EmailIngestor` | IMAP/POP3 email ingestion with attachment extraction |
 | `OntologyIngestor` | OWL/RDF/Turtle ontology file ingestion |
+| `OhiIngestor` | OHI catalog ontology releases with size and SHA-256 verification |
 | `MCPIngestor` | Model Context Protocol (MCP) resource ingestion |
 | `ingest()` | Unified dispatcher: detects source type automatically from path or URL |
 
@@ -619,6 +620,28 @@ data = ingestor.ingest_ontology("domain_ontology.owl", format="turtle")
 from semantica.ingest import ingest_ontology
 data = ingest_ontology("domain_ontology.ttl")
 ```
+
+## OhiIngestor
+
+Load a published ontology from the [OHI catalog](https://ohi.dev) instead of
+downloading files by hand:
+
+```python
+from semantica.ingest import OhiIngestor
+
+ingestor = OhiIngestor()
+
+for hit in ingestor.search("provenance", limit=5):
+    print(hit["reference"], hit["title"])
+
+ontology = ingestor.ingest_ontology("w3c/prov-o@2013")
+print(ontology.metadata["ohi"]["artifact"]["sha256"])
+```
+
+`w3c/prov-o` selects the latest release; `w3c/prov-o@2013` pins an exact
+version. The ingestor downloads only over HTTPS from `api.ohi.dev`, verifies
+the catalog's size and SHA-256 before parsing, and records the release details
+in `metadata["ohi"]`. See the [OHI integration guide](/integrations/ohi).
 
 ## Custom Ingestors
 
