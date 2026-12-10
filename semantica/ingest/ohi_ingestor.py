@@ -383,12 +383,19 @@ class OhiIngestor:
         # injected by the caller owns its own transport and is not second
         # guessed here.
         #
-        # One check covers the whole download only because ohi-sdk 0.18.7
-        # builds its opener as build_opener(_NoRedirect()), whose
-        # redirect_request returns None, so any 3xx surfaces as an HTTPError
-        # the client reports as a failure rather than a hop it follows.
-        # Re-confirm that before widening the pin past <0.19: an SDK that
-        # starts following redirects would need every hop validated.
+        # What one check is enough for, and what it leaves open. Redirects are
+        # covered because ohi-sdk 0.18.7 builds its opener as
+        # build_opener(_NoRedirect()), whose redirect_request returns None, so
+        # any 3xx surfaces as an HTTPError the client reports as a failure
+        # rather than a hop it follows. Re-confirm that before widening the
+        # pin past <0.19: an SDK that follows redirects would need every hop
+        # validated.
+        #
+        # Rebinding is not covered. The host is resolved here and the client
+        # resolves it again when it connects, so a name that answers with a
+        # public address now and a private one a moment later still gets
+        # through. Closing that needs the address pinned for the connection,
+        # not the name checked once.
         if self._owns_client:
             validate_url_for_request(url)
         try:

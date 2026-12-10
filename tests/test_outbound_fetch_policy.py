@@ -245,7 +245,7 @@ def test_ohi_download_target_is_refused_when_it_points_at_loopback():
         validate_url_for_request("http://127.0.0.1:8080/artifact.bin")
 
 
-def test_ohi_sdk_reports_a_redirect_instead_of_following_it():
+def test_ohi_sdk_reports_a_redirect_instead_of_following_it(monkeypatch):
     """Pins the assumption that lets one check cover the whole download.
 
     ``_read_payload`` validates a single URL because ohi-sdk 0.18.7 installs a
@@ -253,13 +253,25 @@ def test_ohi_sdk_reports_a_redirect_instead_of_following_it():
     than a hop it follows. If an upgrade starts following redirects, the
     second request below succeeds and this test fails, which points back at
     the comment in ``ohi_ingestor.py`` that has to change with it.
+
+    urllib reads the proxy environment on every call, so a machine that sets
+    ``http_proxy`` and not ``no_proxy`` would send this request to the proxy
+    and fail with a connection error instead of a 302. Bypass loopback for
+    both spellings, and assert the local server was the one that answered, so
+    a proxy cannot make this test pass or fail for the wrong reason.
     """
     ohi = pytest.importorskip("ohi")
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    seen = []
+
     class OfferARedirect(BaseHTTPRequestHandler):
         def do_GET(self):
+            seen.append(self.path)
             if self.path.startswith("/artifact"):
                 self.send_response(302)
                 self.send_header("Location", "/elsewhere")
@@ -281,6 +293,7 @@ def test_ohi_sdk_reports_a_redirect_instead_of_following_it():
         url = f"http://127.0.0.1:{server.server_port}/artifact.bin"
         with pytest.raises(ohi.CatalogException) as failure:
             ohi.CatalogClient().get(url)
+        assert seen == ["/artifact.bin"], seen
         assert "302" in str(failure.value)
     finally:
         server.shutdown()
