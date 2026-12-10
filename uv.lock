@@ -4746,6 +4746,18 @@ wheels = [
 ]
 
 [[package]]
+name = "ohi-sdk"
+version = "0.18.7"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/06/5c/cee8e47ee660980436b51926a0b3014aada7836320cc4a7747a28ad49750/ohi_sdk-0.18.7.tar.gz", hash = "sha256:07d04d8b525244a3e8629e02b7da8ee50653547e994b06890cb7f0ed30a394f9", size = 30205, upload-time = "2026-11-22T20:30:44.951Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/41/5c/aa86a91d749ec467d966373ce852843ae847fb9d41733b8cfbb4d55ee991/ohi_sdk-0.18.7-py3-none-any.whl", hash = "sha256:cd7231f10d3a760d3e3f9e5307935f77b3bec2ac60e8ee3412bbc0ebb401eb10", size = 19564, upload-time = "2026-11-22T20:30:43.802Z" },
+]
+
+[[package]]
 name = "olefile"
 version = "0.47"
 source = { registry = "https://pypi.org/simple" }
@@ -6983,6 +6995,7 @@ all = [
     { name = "lxml" },
     { name = "matplotlib" },
     { name = "neo4j" },
+    { name = "ohi-sdk" },
     { name = "ollama" },
     { name = "onnxruntime" },
     { name = "openai" },
@@ -7143,6 +7156,9 @@ ingest-git = [
 ]
 ingest-looker = [
     { name = "looker-sdk" },
+]
+ingest-ohi = [
+    { name = "ohi-sdk" },
 ]
 ingest-parquet = [
     { name = "pyarrow" },
@@ -7364,6 +7380,7 @@ requires-dist = [
     { name = "neo4j", marker = "extra == 'graph-neo4j'", specifier = ">=5.0.0" },
     { name = "networkx", specifier = ">=2.8.0" },
     { name = "numpy", specifier = ">=2.0.2" },
+    { name = "ohi-sdk", marker = "extra == 'ingest-ohi'", specifier = ">=0.18.7,<0.19" },
     { name = "ollama", marker = "extra == 'llm-ollama'", specifier = ">=0.1.0" },
     { name = "onnxruntime", marker = "extra == 'embeddings-local'", specifier = ">=1.20.1" },
     { name = "open-ontologies-lite", marker = "extra == 'open-ontologies'", specifier = ">=0.5.0" },
@@ -7420,7 +7437,7 @@ requires-dist = [
     { name = "semantica", extras = ["llm-openai", "llm-groq", "llm-gemini", "llm-anthropic", "llm-ollama", "llm-deepseek", "llm-novita", "llm-litellm", "llm-instructor", "llm-typesafe"], marker = "extra == 'llm-all'" },
     { name = "semantica", extras = ["split-tiktoken", "split-community", "split-topic"], marker = "extra == 'split-all'" },
     { name = "semantica", extras = ["vectorstore-qdrant", "vectorstore-weaviate", "vectorstore-pinecone", "vectorstore-milvus", "vectorstore-pgvector", "vectorstore-sqlite", "vectorstore-faiss"], marker = "extra == 'vectorstore-all'" },
-    { name = "semantica", extras = ["viz", "media", "infra", "cloud", "monitoring", "watch", "llm-all", "models-huggingface", "embeddings-local", "nlp-spacy", "nlp-langdetect", "documents", "ingest-git", "graph-embeddings", "split-all", "graph-all", "tripletstore-oxigraph", "vectorstore-all", "parse-docling", "parse-pdf", "ingest-parquet", "ingest-arrow", "shacl", "explorer", "agno", "langchain", "google-adk"], marker = "extra == 'all'" },
+    { name = "semantica", extras = ["viz", "media", "infra", "cloud", "monitoring", "watch", "llm-all", "models-huggingface", "embeddings-local", "nlp-spacy", "nlp-langdetect", "documents", "ingest-git", "ingest-ohi", "graph-embeddings", "split-all", "graph-all", "tripletstore-oxigraph", "vectorstore-all", "parse-docling", "parse-pdf", "ingest-parquet", "ingest-arrow", "shacl", "explorer", "agno", "langchain", "google-adk"], marker = "extra == 'all'" },
     { name = "sentence-transformers", marker = "extra == 'embeddings-local'", specifier = ">=2.2.0" },
     { name = "simple-salesforce", marker = "extra == 'db-salesforce'", specifier = ">=1.12.0" },
     { name = "snowflake-connector-python", marker = "extra == 'db-snowflake'", specifier = ">=4.6.0" },
@@ -7444,7 +7461,7 @@ requires-dist = [
     { name = "weaviate-client", marker = "extra == 'vectorstore-weaviate'", specifier = ">=4.0.0" },
     { name = "websockets", marker = "extra == 'explorer'", specifier = ">=15.0.1" },
 ]
-provides-extras = ["llm-openai", "llm-groq", "llm-gemini", "llm-anthropic", "llm-ollama", "llm-deepseek", "llm-novita", "llm-litellm", "llm-instructor", "llm-typesafe", "llm-all", "documents", "parse-docling", "parse-pdf", "shacl", "db-snowflake", "db-databricks", "db-arrow", "db-salesforce", "db-redshift", "ingest-dynamics365", "db-cassandra", "db-bigquery", "ingest-looker", "ingest-parquet", "ingest-arrow", "ingest-tableau", "ingest-sap", "ingest-servicenow", "ingest-airflow", "ingest-git", "db-all", "models-huggingface", "embeddings-local", "nlp-spacy", "nlp-langdetect", "graph-neo4j", "graph-falkordb", "graph-amazon-neptune", "graph-apache-age", "graph-embeddings", "graph-all", "tripletstore-oxigraph", "vectorstore-faiss", "vectorstore-qdrant", "vectorstore-weaviate", "vectorstore-pinecone", "vectorstore-milvus", "vectorstore-pgvector", "vectorstore-sqlite", "vectorstore-all", "infra", "cloud", "monitoring", "viz", "media", "gpu", "agno", "langchain", "google-adk", "open-ontologies", "watch", "split-tiktoken", "split-community", "split-topic", "split-all", "explorer", "explorer-lite", "all"]
+provides-extras = ["llm-openai", "llm-groq", "llm-gemini", "llm-anthropic", "llm-ollama", "llm-deepseek", "llm-novita", "llm-litellm", "llm-instructor", "llm-typesafe", "llm-all", "documents", "parse-docling", "parse-pdf", "shacl", "db-snowflake", "db-databricks", "db-arrow", "db-salesforce", "db-redshift", "ingest-dynamics365", "db-cassandra", "db-bigquery", "ingest-looker", "ingest-parquet", "ingest-arrow", "ingest-tableau", "ingest-sap", "ingest-servicenow", "ingest-airflow", "ingest-git", "ingest-ohi", "db-all", "models-huggingface", "embeddings-local", "nlp-spacy", "nlp-langdetect", "graph-neo4j", "graph-falkordb", "graph-amazon-neptune", "graph-apache-age", "graph-embeddings", "graph-all", "tripletstore-oxigraph", "vectorstore-faiss", "vectorstore-qdrant", "vectorstore-weaviate", "vectorstore-pinecone", "vectorstore-milvus", "vectorstore-pgvector", "vectorstore-sqlite", "vectorstore-all", "infra", "cloud", "monitoring", "viz", "media", "gpu", "agno", "langchain", "google-adk", "open-ontologies", "watch", "split-tiktoken", "split-community", "split-topic", "split-all", "explorer", "explorer-lite", "all"]
 
 [package.metadata.requires-dev]
 dev = [
