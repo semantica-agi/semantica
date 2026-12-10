@@ -809,6 +809,7 @@ class OpenAIProvider(BaseProvider):
         api_key: Optional[str] = None,
         model: str = DEFAULT_OPENAI_MODEL,
         base_url: Optional[str] = None,
+        timeout: Optional[Any] = None,
         **kwargs,
     ):
         """Initialize OpenAI provider.
@@ -821,11 +822,16 @@ class OpenAIProvider(BaseProvider):
                 ``instructor`` will use ``Mode.JSON`` instead of
                 ``Mode.TOOLS`` because most OpenAI-compatible servers do not
                 implement the full function-calling protocol.
+            timeout: Optional request timeout in seconds, or an
+                ``httpx.Timeout`` instance.  When omitted, the OpenAI SDK's
+                own default applies.  Raise it for long generations such as
+                reasoning models served through an OpenAI-compatible endpoint.
         """
         super().__init__(**kwargs)
         self.api_key = api_key or config.get_api_key("openai")
         self.model = model
         self.base_url = base_url  # None → standard OpenAI; set → custom endpoint
+        self.timeout = timeout
         self.client = None
         self._init_client()
 
@@ -850,6 +856,8 @@ class OpenAIProvider(BaseProvider):
                 init_kwargs: Dict[str, Any] = {"api_key": self.api_key}
                 if self.base_url:
                     init_kwargs["base_url"] = self.base_url
+                if self.timeout is not None:
+                    init_kwargs["timeout"] = self.timeout
                 self.client = OpenAI(**init_kwargs)
         except (ImportError, OSError):
             self.client = None

@@ -39,7 +39,8 @@ class OpenAI:
         Args:
             model: Model name (default: "gpt-4o-mini")
             api_key: OpenAI API key (default: from OPENAI_API_KEY env var)
-            **kwargs: Additional provider options
+            **kwargs: Additional provider options (for example, ``base_url``
+                or ``timeout``)
         """
         self.provider = OpenAIProvider(api_key=api_key, model=model, **kwargs)
         self.model = model
