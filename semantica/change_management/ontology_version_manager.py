@@ -45,6 +45,13 @@ from ..utils.progress_tracker import get_progress_tracker
 from ..ontology.namespace_manager import NamespaceManager
 
 
+# Matches a trailing /v<version> segment (e.g. "/v1.0", "/v2", "/v1.0.3")
+# used to detect and strip a prior version suffix from a base URI before
+# appending a new one. This guards against nested IRIs when the same
+# ontology dict is reused across create_version() calls.
+_VERSION_SUFFIX_RE = re.compile(r"/v\d+(?:\.\d+)*$")
+
+
 @dataclass
 class OntologyVersion:
     """Ontology version information."""
@@ -96,6 +103,11 @@ class VersionManager:
         ) or NamespaceManager(**self.config)
         self.versions: Dict[str, OntologyVersion] = {}
         self.latest_version: Optional[str] = None
+        # First non-versioned base URI we saw from create_version(). Used as
+        # the stable source for subsequent version suffixes so that reusing
+        # the same ontology dict across calls does not nest the IRI
+        # (e.g. .../v1.0/v2.0 instead of .../v2.0 -- issue #2333).
+        self._base_uri: Optional[str] = None
 
     def create_version(
         self, version: str, ontology: Dict[str, Any], **options
@@ -124,7 +136,17 @@ class VersionManager:
             self.progress_tracker.update_tracking(
                 tracking_id, message="Generating versioned IRI..."
             )
-            base_uri = ontology.get("uri") or self.namespace_manager.get_base_uri()
+            # Pick a stable base: prefer the first unversioned base URI we
+            # have seen for this manager; fall back to the dict's current
+            # URI; fall back to the configured namespace base.
+            base_uri = (
+                self._base_uri
+                or ontology.get("uri")
+                or self.namespace_manager.get_base_uri()
+            )
+            # Remember the unversioned form so future calls do not nest.
+            if self._base_uri is None:
+                self._base_uri = _VERSION_SUFFIX_RE.sub("", base_uri.rstrip("/"))
             versioned_iri = self._generate_versioned_iri(base_uri, version)
 
             # Create version record
@@ -166,6 +188,11 @@ class VersionManager:
         """Generate versioned ontology IRI."""
         # Remove trailing slash
         base_uri = base_uri.rstrip("/")
+
+        # If base_uri already has a /v<version> segment from a previous call,
+        # strip it before appending the new one to avoid nested IRIs
+        # (e.g. ".../v1.0/v2.0") when the same ontology dict is reused.
+        base_uri = _VERSION_SUFFIX_RE.sub("", base_uri)
 
         # Add version to IRI
         suffix = f"/v{version}"
