@@ -104,7 +104,7 @@ def _parse_timestamp(value: Any) -> Optional[datetime]:
     """Return a source timestamp as an aware UTC datetime, or None.
 
     Accepts datetimes, dates, ISO 8601 strings and Unix epoch seconds. Values without a
-    time zone are read as UTC.
+    UTC offset are read as UTC. Values that cannot be represented in UTC return None.
     """
     if isinstance(value, str):
         try:
@@ -120,9 +120,13 @@ def _parse_timestamp(value: Any) -> Optional[datetime]:
         value = datetime(value.year, value.month, value.day)
     if not isinstance(value, datetime):
         return None
-    if value.tzinfo is None:
+    if value.utcoffset() is None:
         return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+    try:
+        return value.astimezone(timezone.utc)
+    except OverflowError:
+        # The offset moves the time outside the range datetime can hold.
+        return None
 
 
 class ResolutionStrategy(str, Enum):
