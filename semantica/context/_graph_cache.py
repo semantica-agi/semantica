@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import stat
 from typing import Any, NamedTuple, Optional
@@ -13,6 +14,7 @@ class _FileRevision(NamedTuple):
     size: int
     modified_ns: int
     changed_ns: int
+    digest: bytes
 
 
 class _PersistedGraphCache:
@@ -32,17 +34,25 @@ class _PersistedGraphCache:
     @staticmethod
     def _revision(path: str) -> Optional[_FileRevision]:
         try:
-            source = os.stat(path)
+            with open(path, "rb") as handle:
+                source = os.fstat(handle.fileno())
+                if not stat.S_ISREG(source.st_mode):
+                    raise OSError("The configured graph source is not a regular file.")
+                hasher = hashlib.blake2b(digest_size=16)
+                while True:
+                    chunk = handle.read(65536)
+                    if not chunk:
+                        break
+                    hasher.update(chunk)
         except FileNotFoundError:
             return None
-        if not stat.S_ISREG(source.st_mode):
-            raise OSError("The configured graph source is not a regular file.")
         return _FileRevision(
             source.st_dev,
             source.st_ino,
             source.st_size,
             source.st_mtime_ns,
             source.st_ctime_ns,
+            hasher.digest(),
         )
 
     def get_graph(self, graph: Optional[Any], path: str) -> Any:
