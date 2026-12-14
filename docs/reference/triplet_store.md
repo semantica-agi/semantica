@@ -537,9 +537,10 @@ from semantica.export import RDFExporter
 from semantica.triplet_store import TripletStore
 from semantica.semantic_extract.types import Triplet
 
-# Export KG to Turtle
+# Export KG to Turtle. export() writes the file; export_to_rdf() would
+# return the serialization as a string and write nothing.
 exporter = RDFExporter()
-exporter.export_to_file(kg, "output.ttl", format="turtle")
+exporter.export(kg, "output.ttl", format="turtle")
 
 # Parse the file and load triplets into the store
 # (TripletStore does not have a built-in import_file() method —
