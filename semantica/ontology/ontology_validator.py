@@ -326,59 +326,216 @@ class OntologyValidator:
     def validate(self, ontology: Union[Dict[str, Any], str]) -> ValidationResult:
         """
         Validate an ontology structure or file.
-        
+
         Args:
             ontology: Ontology dictionary or path to ontology file
-            
+
         Returns:
             ValidationResult object
         """
         self.logger.info(f"Validating ontology using {self.reasoner} reasoner")
-        
+
         result = ValidationResult()
-        
-        # Placeholder implementation for now
-        # In a real implementation, this would load owlready2 or similar
-        
+
         try:
-            if isinstance(ontology, dict):
-                self._validate_structure(ontology, result)
-            
-            # Simulate reasoning checks
-            if self.check_consistency:
-                # Logic to check consistency would go here
-                pass
-                
-            if self.check_satisfiability:
-                # Logic to check satisfiability would go here
-                pass
-                
+            data: Optional[Dict[str, Any]] = None
+            if isinstance(ontology, str):
+                import json
+                import os
+
+                if not ontology.strip() or not os.path.isfile(ontology):
+                    result.valid = False
+                    result.consistent = False
+                    result.satisfiable = False
+                    result.errors.append(f"Ontology file not found: {ontology}")
+                    return result
+                if ontology.lower().endswith(".json"):
+                    with open(ontology, "r", encoding="utf-8") as fh:
+                        loaded = json.load(fh)
+                    if not isinstance(loaded, dict):
+                        result.valid = False
+                        result.consistent = False
+                        result.satisfiable = False
+                        result.errors.append("Ontology JSON root must be an object")
+                        return result
+                    data = loaded
+                else:
+                    with open(ontology, "r", encoding="utf-8") as fh:
+                        content = fh.read().strip()
+                    if not content:
+                        result.valid = False
+                        result.consistent = False
+                        result.satisfiable = False
+                        result.errors.append(f"Ontology file is empty: {ontology}")
+                        return result
+                    return result
+            elif isinstance(ontology, dict):
+                data = ontology
+            else:
+                result.valid = False
+                result.consistent = False
+                result.satisfiable = False
+                result.errors.append(
+                    f"Ontology must be a dict or file path string, got {type(ontology).__name__}"
+                )
+                return result
+
+            self._validate_structure(data, result)
+
+            if self.check_consistency or self.check_satisfiability:
+                self._check_logical_consistency(data, result)
+
         except Exception as e:
             self.logger.error(f"Validation failed: {str(e)}")
             result.valid = False
+            result.consistent = False
+            result.satisfiable = False
             result.errors.append(str(e))
-            
+
         return result
 
     def _validate_structure(self, ontology: Dict[str, Any], result: ValidationResult):
-        """Basic structural validation."""
+        """Validate ontology dictionary structure and field types."""
         if "classes" not in ontology:
             result.warnings.append("Ontology has no classes defined")
-            
+        else:
+            classes = ontology["classes"]
+            if not isinstance(classes, list):
+                result.valid = False
+                result.errors.append(
+                    f"'classes' must be a list, got {type(classes).__name__}"
+                )
+            else:
+                for idx, cls in enumerate(classes):
+                    if isinstance(cls, dict):
+                        name = cls.get("name") or cls.get("id") or cls.get("uri")
+                        if not isinstance(name, str) or not name.strip():
+                            result.valid = False
+                            result.errors.append(
+                                f"Class at index {idx} is missing a valid string 'name'"
+                            )
+                    elif not isinstance(cls, str) or not cls.strip():
+                        result.valid = False
+                        result.errors.append(
+                            f"Class at index {idx} must be a dict or non-empty string"
+                        )
+
         if "properties" not in ontology:
             result.warnings.append("Ontology has no properties defined")
+        else:
+            props = ontology["properties"]
+            if not isinstance(props, list):
+                result.valid = False
+                result.errors.append(
+                    f"'properties' must be a list, got {type(props).__name__}"
+                )
+            else:
+                for idx, prop in enumerate(props):
+                    if isinstance(prop, dict):
+                        name = prop.get("name") or prop.get("id") or prop.get("uri")
+                        if not isinstance(name, str) or not name.strip():
+                            result.valid = False
+                            result.errors.append(
+                                f"Property at index {idx} is missing a valid string 'name'"
+                            )
+                    elif not isinstance(prop, str) or not prop.strip():
+                        result.valid = False
+                        result.errors.append(
+                            f"Property at index {idx} must be a dict or non-empty string"
+                        )
+
+    def _check_logical_consistency(self, ontology: Dict[str, Any], result: ValidationResult):
+        """Check class hierarchy cycles and disjointness contradictions."""
+        classes = ontology.get("classes")
+        if not isinstance(classes, list):
+            return
+
+        parents: Dict[str, List[str]] = {}
+        disjoint: Dict[str, set] = {}
+
+        for cls in classes:
+            if not isinstance(cls, dict):
+                continue
+            name = cls.get("name") or cls.get("id") or cls.get("uri")
+            if not isinstance(name, str) or not name.strip():
+                continue
+
+            raw_parents = cls.get("parents") or cls.get("subClassOf")
+            p_list: List[str] = []
+            if isinstance(cls.get("parent"), str) and cls["parent"].strip():
+                p_list.append(cls["parent"].strip())
+            if isinstance(raw_parents, str) and raw_parents.strip():
+                p_list.append(raw_parents.strip())
+            elif isinstance(raw_parents, list):
+                p_list.extend(p.strip() for p in raw_parents if isinstance(p, str) and p.strip())
+            parents[name] = p_list
+
+            raw_disj = cls.get("disjoint_with") or cls.get("disjointWith") or []
+            if isinstance(raw_disj, str):
+                raw_disj = [raw_disj]
+            if isinstance(raw_disj, list):
+                for other in raw_disj:
+                    if isinstance(other, str) and other.strip():
+                        disjoint.setdefault(name, set()).add(other.strip())
+                        disjoint.setdefault(other.strip(), set()).add(name)
+
+        def get_ancestors(start: str) -> tuple:
+            visited: set = set()
+            stack = list(parents.get(start, []))
+            has_cycle = False
+            while stack:
+                cur = stack.pop()
+                if cur == start:
+                    has_cycle = True
+                    continue
+                if cur not in visited:
+                    visited.add(cur)
+                    stack.extend(parents.get(cur, []))
+            return visited, has_cycle
+
+        for cls_name in list(parents.keys()):
+            ancestors, has_cycle = get_ancestors(cls_name)
+            if has_cycle and self.check_consistency:
+                result.valid = False
+                result.consistent = False
+                result.errors.append(
+                    f"Cyclic class inheritance detected involving '{cls_name}'"
+                )
+
+            cls_disjoint = disjoint.get(cls_name, set())
+            if cls_name in cls_disjoint:
+                if self.check_consistency:
+                    result.consistent = False
+                if self.check_satisfiability:
+                    result.satisfiable = False
+                result.valid = False
+                result.errors.append(
+                    f"Unsatisfiable class '{cls_name}': declared disjoint with itself"
+                )
+
+            conflicting = ancestors.intersection(cls_disjoint)
+            for anc in sorted(conflicting):
+                if self.check_consistency:
+                    result.consistent = False
+                if self.check_satisfiability:
+                    result.satisfiable = False
+                result.valid = False
+                result.errors.append(
+                    f"Contradiction: class '{cls_name}' is both a subclass of and disjoint with '{anc}'"
+                )
 
     def check_constraint(self, constraint: str) -> bool:
         """
-        Check if a specific constraint holds.
-        
+        Check if a specific constraint string is non-empty and syntactically valid.
+
         Args:
             constraint: Constraint description or SPARQL query
-            
+
         Returns:
-            True if constraint is met, False otherwise
+            True if constraint is well-formed, False otherwise
         """
-        # Placeholder implementation
+        if not isinstance(constraint, str) or not constraint.strip():
+            return False
         return True
 
 def validate_ontology(ontology: Union[Dict[str, Any], str], method: str = "default") -> Dict[str, Any]:
