@@ -519,6 +519,9 @@ class CentralityCalculator:
         if "eigenvector" in centrality_types:
             results["eigenvector"] = self.calculate_eigenvector_centrality(graph)
 
+        if "pagerank" in centrality_types:
+            results["pagerank"] = self.calculate_pagerank(graph)
+
         return {
             "centrality_measures": results,
             "types_calculated": list(results.keys()),
