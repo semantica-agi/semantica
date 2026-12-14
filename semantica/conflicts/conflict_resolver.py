@@ -59,6 +59,7 @@ License: MIT
 import json
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
@@ -97,6 +98,35 @@ def _hashable_key(value: Any) -> Any:
             return ("j", json.dumps(value, sort_keys=True, default=str))
         except (TypeError, ValueError):
             return ("r", repr(value))
+
+
+def _parse_timestamp(value: Any) -> Optional[datetime]:
+    """Return a source timestamp as an aware UTC datetime, or None.
+
+    Accepts datetimes, dates, ISO 8601 strings and Unix epoch seconds. Values without a
+    UTC offset are read as UTC. Values that cannot be represented in UTC return None.
+    """
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.strip())
+        except ValueError:
+            return None
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            value = datetime.fromtimestamp(value, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    elif isinstance(value, date) and not isinstance(value, datetime):
+        value = datetime(value.year, value.month, value.day)
+    if not isinstance(value, datetime):
+        return None
+    if value.utcoffset() is None:
+        return value.replace(tzinfo=timezone.utc)
+    try:
+        return value.astimezone(timezone.utc)
+    except OverflowError:
+        # The offset moves the time outside the range datetime can hold.
+        return None
 
 
 class ResolutionStrategy(str, Enum):
@@ -532,9 +562,9 @@ class ConflictResolver:
 
         for i, source in enumerate(conflict.sources):
             # Check metadata for timestamp
-            timestamp = source.get("metadata", {}).get("timestamp")
-            if timestamp:
-                if not most_recent_time or timestamp > most_recent_time:
+            timestamp = _parse_timestamp(source.get("metadata", {}).get("timestamp"))
+            if timestamp is not None:
+                if most_recent_time is None or timestamp > most_recent_time:
                     most_recent_time = timestamp
                     most_recent_idx = i
 
