@@ -333,8 +333,6 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "PandasIngestor": (".pandas_ingestor", "PandasIngestor"),
     "PaperPilotIngestor": (".paperpilot_ingestor", "PaperPilotIngestor"),
     "PaperPilotData": (".paperpilot_ingestor", "PaperPilotData"),
-    "PaperPilotIngestor": (".paperpilot_ingestor", "PaperPilotIngestor"),
-    "PaperPilotData": (".paperpilot_ingestor", "PaperPilotData"),
     "PandasData": (".pandas_ingestor", "PandasData"),
 }
 
@@ -703,9 +701,6 @@ __all__ = [
     # pandas DataFrame ingestion
     "PandasIngestor",
     "PandasData",
-    # PaperPilot document ingestion
-    "PaperPilotIngestor",
-    "PaperPilotData",
     # PaperPilot document ingestion
     "PaperPilotIngestor",
     "PaperPilotData",
