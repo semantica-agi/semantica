@@ -13,8 +13,9 @@ import pytest
 from semantica.change_management import (
     OntologyVersionManager,
     PostgresVersionStorage,
+    TemporalVersionManager,
 )
-from semantica.utils.exceptions import ValidationError
+from semantica.utils.exceptions import ProcessingError, ValidationError
 
 PG_DSN = os.environ.get("SEMANTICA_TEST_PG_DSN", "").strip()
 
@@ -35,6 +36,7 @@ def storage():
     st = PostgresVersionStorage(PG_DSN)
     _clean()
     yield st
+    st.close()
     _clean()
 
 
@@ -140,3 +142,133 @@ def test_empty_storage_and_null_payload(storage):
             "version_label": None,
         }
     ]
+
+
+def test_mutations_assign_scoped_by_owner(storage):
+    storage.save_mutation(
+        {"timestamp": "t1", "operation": "add", "entity_id": "e-a",
+         "payload": {}, "version_label": None, "owner_id": "owner-a"}
+    )
+    storage.save_mutation(
+        {"timestamp": "t2", "operation": "add", "entity_id": "e-b",
+         "payload": {}, "version_label": None, "owner_id": "owner-b"}
+    )
+
+    storage.assign_version_to_unlabeled_mutations("v1", owner_id="owner-a")
+    assert storage.get_entity_history("e-a")[0]["version_label"] == "v1"
+    assert storage.get_entity_history("e-b")[0]["version_label"] is None
+
+    storage.assign_version_to_unlabeled_mutations("v2", owner_id="owner-b")
+    assert storage.get_entity_history("e-b")[0]["version_label"] == "v2"
+
+
+def test_two_managers_do_not_claim_each_others_mutations(storage):
+    manager_a = TemporalVersionManager(storage_path=PG_DSN)
+    manager_b = TemporalVersionManager(storage_path=PG_DSN)
+    try:
+        assert manager_a.owner_id != manager_b.owner_id
+
+        manager_a.record_mutation("ADD_NODE", "a1", {"id": "a1"})
+        manager_b.record_mutation("ADD_NODE", "b1", {"id": "b1"})
+
+        manager_a.create_snapshot(
+            {"nodes": [{"id": "a1"}], "edges": []},
+            "v1", "a@example.com", "first",
+        )
+        assert manager_a.storage.get_entity_history("a1")[0]["version_label"] == "v1"
+        assert manager_b.storage.get_entity_history("b1")[0]["version_label"] is None
+
+        manager_b.create_snapshot(
+            {"nodes": [{"id": "b1"}], "edges": []},
+            "v2", "b@example.com", "second",
+        )
+        assert manager_b.storage.get_entity_history("b1")[0]["version_label"] == "v2"
+        assert manager_a.storage.get_entity_history("a1")[0]["version_label"] == "v1"
+    finally:
+        manager_a.storage.close()
+        manager_b.storage.close()
+
+
+def test_connection_reused_across_graph_mutations(storage, monkeypatch):
+    import psycopg
+
+    manager = TemporalVersionManager(storage_path=PG_DSN)
+    try:
+        shared = manager.storage._conn
+        assert shared is not None and not shared.closed
+
+        opens = []
+        original_connect = psycopg.connect
+
+        def counting_connect(*args, **kwargs):
+            opens.append(1)
+            return original_connect(*args, **kwargs)
+
+        monkeypatch.setattr(psycopg, "connect", counting_connect)
+        for i in range(5):
+            manager.record_mutation("ADD_NODE", f"n{i}", {"i": i})
+
+        assert opens == []
+        assert manager.storage._conn is shared
+        assert len(manager.storage.get_entity_history("n4")) == 1
+    finally:
+        manager.storage.close()
+
+
+def test_connection_reconnects_after_loss(storage):
+    first = storage._conn
+    assert first is not None and not first.closed
+    first.close()
+
+    storage.save_mutation(
+        {"timestamp": "t1", "operation": "add", "entity_id": "e1",
+         "payload": {}, "version_label": None, "owner_id": "o"}
+    )
+    assert storage._conn is not None
+    assert storage._conn is not first
+    assert len(storage.get_entity_history("e1")) == 1
+
+
+def test_connection_reset_after_statement_failure(storage):
+    import psycopg
+
+    class DeadConnection:
+        closed = False
+
+        def execute(self, *args, **kwargs):
+            raise psycopg.OperationalError("server closed the connection unexpectedly")
+
+        def close(self):
+            self.closed = True
+
+    dead = DeadConnection()
+    storage._conn = dead
+    with pytest.raises(ProcessingError, match="Failed to save mutation"):
+        storage.save_mutation(
+            {"timestamp": "t1", "operation": "add", "entity_id": "e1",
+             "payload": {}, "version_label": None, "owner_id": "o"}
+        )
+    assert storage._conn is None
+
+    storage.save_mutation(
+        {"timestamp": "t1", "operation": "add", "entity_id": "e1",
+         "payload": {}, "version_label": None, "owner_id": "o"}
+    )
+    assert storage._conn is not None and storage._conn is not dead
+    assert len(storage.get_entity_history("e1")) == 1
+
+
+def test_kg_temporal_version_manager_selects_postgres_storage(storage):
+    from semantica.kg import TemporalVersionManager as KgTemporalVersionManager
+
+    manager = KgTemporalVersionManager(storage_path=PG_DSN)
+    assert isinstance(manager.storage, PostgresVersionStorage)
+    try:
+        snapshot = manager.create_snapshot(
+            {"entities": [], "relationships": []},
+            "kg-v1", "alice@example.com", "kg snapshot",
+        )
+        assert snapshot["label"] == "kg-v1"
+        assert manager.storage.get("kg-v1")["label"] == "kg-v1"
+    finally:
+        manager.storage.close()

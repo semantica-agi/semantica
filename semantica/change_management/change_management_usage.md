@@ -130,6 +130,11 @@ pg_storage = PostgresVersionStorage(
     "postgresql://user:password@host:5432/db?options=-csearch_path%3Dsemantica_versions"
 )
 
+# Pending mutations are attributed to the manager that recorded them; when
+# several managers share one store, a snapshot only labels its own mutations.
+# Pass owner_id="graph-a" to TemporalVersionManager/OntologyVersionManager to
+# keep that attribution stable across restarts.
+
 # Common operations for all storage backends
 snapshot = {
     "label": "v1.0",

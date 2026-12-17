@@ -97,6 +97,7 @@ Version control for knowledge graphs: snapshot, diff, and rollback.
 | Parameter | Type | Default | Description |
 | :--------- | :---- | :------- | :----------- |
 | `storage_path` | `str` | `None` | Path to SQLite database, or a `postgresql://` DSN to use `PostgresVersionStorage`; uses in-memory if omitted |
+| `owner_id` | `str` | per-manager id | Attribution for pending mutations when several managers share one store; pass a stable value to keep the same scope across restarts |
 
 ### List and Retrieve
 
@@ -235,7 +236,7 @@ print("Properties added: ", diff["properties_added"])
     manager = TemporalVersionManager(storage_path=dsn)
     ```
 
-    Requires the optional `psycopg` (v3) driver and an existing target schema (selected by the DSN's `search_path`); tables are created on first use. Passing a `postgresql://` / `postgres://` DSN as `storage_path` selects this backend automatically.
+    Requires the optional `psycopg` (v3) driver and an existing target schema (selected by the DSN's `search_path`); tables are created on first use. Passing a `postgresql://` / `postgres://` DSN as `storage_path` selects this backend automatically for both `semantica.change_management.TemporalVersionManager` and `semantica.kg.TemporalVersionManager` (as well as `OntologyVersionManager`). Each manager records pending mutations under its own `owner_id`, so taking a snapshot in one manager only labels that manager's mutations even when several managers share one store; pass an explicit `owner_id` to keep the scope stable across restarts.
   </Tab>
 </Tabs>
 

@@ -1175,7 +1175,7 @@ class TemporalVersionManager:
     graphs, including persistent storage, detailed change tracking, and audit trails.
 
     Features:
-        - Persistent snapshot storage (SQLite or in-memory)
+        - Persistent snapshot storage (SQLite, PostgreSQL or in-memory)
         - Detailed change tracking with entity-level diffs
         - SHA-256 checksums for data integrity
         - Standardized metadata with author attribution
@@ -1208,8 +1208,10 @@ class TemporalVersionManager:
         and versioning strategy.
 
         Args:
-            storage_path: Path to SQLite database file for persistent storage.
-                         If None, uses in-memory storage (default: None)
+            storage_path: Path to a SQLite database file, or a ``postgresql://``
+                / ``postgres://`` DSN to use ``PostgresVersionStorage``
+                (optional ``psycopg`` dependency). If None, uses in-memory
+                storage (default: None)
             snapshot_interval: Interval for automatic snapshots in seconds
                              (optional, auto_snapshot must be True)
             auto_snapshot: Enable automatic snapshots (default: False)
@@ -1219,7 +1221,14 @@ class TemporalVersionManager:
                 - "semantic": Use semantic versioning (planned)
             **config: Additional configuration options
         """
-        from semantica.change_management import ChangeLogEntry, VersionStorage, InMemoryVersionStorage, SQLiteVersionStorage
+        from semantica.change_management import (
+            ChangeLogEntry,
+            VersionStorage,
+            InMemoryVersionStorage,
+            PostgresVersionStorage,
+            SQLiteVersionStorage,
+        )
+        from ..change_management.version_storage import is_postgres_dsn
         from ..utils.logging import get_logger
         
         self.snapshot_interval = snapshot_interval
@@ -1228,7 +1237,10 @@ class TemporalVersionManager:
         self.logger = get_logger("temporal_version_manager")
         
         # Initialize storage backend
-        if storage_path:
+        if storage_path and is_postgres_dsn(str(storage_path)):
+            self.storage = PostgresVersionStorage(str(storage_path))
+            self.logger.info("Initialized with PostgreSQL storage")
+        elif storage_path:
             self.storage = SQLiteVersionStorage(storage_path)
             self.logger.info(f"Initialized with SQLite storage: {storage_path}")
         else:
