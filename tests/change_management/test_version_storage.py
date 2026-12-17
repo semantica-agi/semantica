@@ -319,3 +319,180 @@ class TestChecksumUtilities:
         snapshot["checksum"] = checksum
         
         assert verify_checksum(snapshot) is False
+
+
+class TestOwnerScopedMutations:
+    """Pending mutations are attributed to the manager that recorded them."""
+
+    def test_in_memory_mutations_scoped_by_owner(self):
+        storage = InMemoryVersionStorage()
+        storage.save_mutation(
+            {"timestamp": "t1", "operation": "add", "entity_id": "e1",
+             "payload": {}, "version_label": None, "owner_id": "owner-a"}
+        )
+        storage.save_mutation(
+            {"timestamp": "t2", "operation": "add", "entity_id": "e2",
+             "payload": {}, "version_label": None, "owner_id": "owner-b"}
+        )
+
+        storage.assign_version_to_unlabeled_mutations("v1", owner_id="owner-a")
+
+        history_a = storage.get_entity_history("e1")[0]
+        history_b = storage.get_entity_history("e2")[0]
+        assert history_a["version_label"] == "v1"
+        assert history_b["version_label"] is None
+        assert "owner_id" not in history_a
+        assert "owner_id" not in history_b
+
+    def test_sqlite_mutations_scoped_by_owner(self, tmp_path):
+        storage = SQLiteVersionStorage(str(tmp_path / "versions.db"))
+        storage.save_mutation(
+            {"timestamp": "t1", "operation": "add", "entity_id": "e1",
+             "payload": {}, "owner_id": "owner-a"}
+        )
+        storage.save_mutation(
+            {"timestamp": "t2", "operation": "add", "entity_id": "e2",
+             "payload": {}, "owner_id": "owner-b"}
+        )
+
+        storage.assign_version_to_unlabeled_mutations("v1", owner_id="owner-a")
+
+        assert storage.get_entity_history("e1")[0]["version_label"] == "v1"
+        assert storage.get_entity_history("e2")[0]["version_label"] is None
+
+        storage.assign_version_to_unlabeled_mutations("v2", owner_id="owner-b")
+        assert storage.get_entity_history("e2")[0]["version_label"] == "v2"
+
+    def test_sqlite_two_managers_do_not_claim_each_others_mutations(self, tmp_path):
+        from semantica.change_management import TemporalVersionManager
+
+        db_path = str(tmp_path / "shared.db")
+        manager_a = TemporalVersionManager(storage_path=db_path)
+        manager_b = TemporalVersionManager(storage_path=db_path)
+        assert manager_a.owner_id != manager_b.owner_id
+
+        manager_a.record_mutation("ADD_NODE", "a1", {"id": "a1"})
+        manager_b.record_mutation("ADD_NODE", "b1", {"id": "b1"})
+
+        manager_a.create_snapshot(
+            {"nodes": [{"id": "a1"}], "edges": []},
+            "v1", "a@example.com", "first",
+        )
+        assert manager_a.storage.get_entity_history("a1")[0]["version_label"] == "v1"
+        assert manager_b.storage.get_entity_history("b1")[0]["version_label"] is None
+
+        manager_b.create_snapshot(
+            {"nodes": [{"id": "b1"}], "edges": []},
+            "v2", "b@example.com", "second",
+        )
+        assert manager_b.storage.get_entity_history("b1")[0]["version_label"] == "v2"
+        assert manager_a.storage.get_entity_history("a1")[0]["version_label"] == "v1"
+
+    def test_manager_owner_id_is_stable_across_instances(self, tmp_path):
+        from semantica.change_management import TemporalVersionManager
+
+        db_path = str(tmp_path / "stable.db")
+        first = TemporalVersionManager(storage_path=db_path, owner_id="graph-a")
+        first.record_mutation("ADD_NODE", "n1", {"id": "n1"})
+
+        second = TemporalVersionManager(storage_path=db_path, owner_id="graph-a")
+        second.create_snapshot(
+            {"nodes": [{"id": "n1"}], "edges": []},
+            "v1", "a@example.com", "snap",
+        )
+        assert first.storage.get_entity_history("n1")[0]["version_label"] == "v1"
+
+    def test_sqlite_migrates_legacy_mutation_log_without_owner_column(self, tmp_path):
+        import sqlite3
+
+        db_path = tmp_path / "legacy.db"
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            "CREATE TABLE mutation_log ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT, operation TEXT, "
+            "entity_id TEXT, payload TEXT, version_label TEXT)"
+        )
+        conn.commit()
+        conn.close()
+
+        storage = SQLiteVersionStorage(str(db_path))
+        storage.save_mutation(
+            {"timestamp": "t1", "operation": "add", "entity_id": "e1",
+             "payload": {}, "owner_id": "owner-a"}
+        )
+        storage.assign_version_to_unlabeled_mutations("v1", owner_id="owner-a")
+        assert storage.get_entity_history("e1")[0]["version_label"] == "v1"
+
+
+def test_postgres_errors_do_not_leak_credentials_in_traceback(monkeypatch):
+    import threading
+    import traceback
+
+    from semantica.change_management import version_storage as vs
+    from semantica.change_management.version_storage import PostgresVersionStorage
+
+    class FakePsycopgError(Exception):
+        pass
+
+    class FakePsycopg:
+        Error = FakePsycopgError
+
+        @staticmethod
+        def connect(*args, **kwargs):
+            raise FakePsycopgError(
+                "connection failed: postgresql://alice:SECRET@db.internal:5432/app "
+                "password=realpw"
+            )
+
+    monkeypatch.setattr(vs, "_psycopg", lambda: FakePsycopg)
+
+    storage = object.__new__(PostgresVersionStorage)
+    storage.dsn = "postgresql://alice:SECRET@db.internal:5432/app"
+    storage.storage_path = storage.dsn
+    storage._lock = threading.RLock()
+    storage._conn = None
+    storage.logger = vs.get_logger("postgres_storage")
+
+    calls = [
+        storage._init_database,
+        lambda: storage.save({"label": "v1", "timestamp": "", "author": "", "description": "", "checksum": ""}),
+        lambda: storage.get("v1"),
+        storage.list_all,
+        lambda: storage.exists("v1"),
+        lambda: storage.delete("v1"),
+        lambda: storage.save_tag("latest", "v1"),
+        lambda: storage.get_tag("latest"),
+        storage.list_tags,
+        lambda: storage.save_mutation({"timestamp": "t", "operation": "add", "entity_id": "e", "payload": {}}),
+        lambda: storage.get_entity_history("e"),
+        lambda: storage.assign_version_to_unlabeled_mutations("v1"),
+    ]
+
+    for call in calls:
+        with pytest.raises(ProcessingError) as excinfo:
+            call()
+        err = excinfo.value
+        formatted = "".join(traceback.format_exception(type(err), err, err.__traceback__))
+        assert "SECRET" not in str(err)
+        assert "realpw" not in str(err)
+        assert "SECRET" not in formatted
+        assert "realpw" not in formatted
+
+
+def test_redact_dsn_masks_credentials():
+    from semantica.change_management.version_storage import redact_dsn
+
+    cases = [
+        "postgresql://user:realpw@host:5432/db",
+        "postgresql:/user:p@ssSECRET@host/db",
+        "postgresql:/:@SECRET@host/db",
+        "host=db password='a\\'bSECRET'",
+        "host=db password='SECRET'",
+        "postgresql://host/db?password=SECRET",
+        "failed to resolve host 'ssSECRET@127.0.0.1'",
+    ]
+    for raw in cases:
+        out = redact_dsn(raw)
+        assert "SECRET" not in out, (raw, out)
+        assert "realpw" not in out, (raw, out)
+    assert ":5432/db" in redact_dsn(cases[0])
