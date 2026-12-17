@@ -5117,8 +5117,7 @@ def ontology_health(cli_ctx: CLIContext, fmt: str, local_json: bool) -> None:
 
 @ontology.command("version")
 @click.option("--storage", "storage_path", default=None,
-              type=click.Path(exists=True, dir_okay=False),
-              help="SQLite store holding saved ontology snapshots.")
+              help="SQLite store or postgresql:// DSN holding saved ontology snapshots.")
 @click.option("--json", "local_json", is_flag=True, default=False)
 @click.pass_obj
 def ontology_version(cli_ctx: CLIContext, storage_path: Optional[str],
@@ -5142,12 +5141,21 @@ def ontology_version(cli_ctx: CLIContext, storage_path: Optional[str],
         storage = storage_path or cli_ctx.config.get(
             "custom.ontology.version_storage_path"
         )
-        # Same check --storage gets from click.Path(exists=True): opening a
-        # missing path would create an empty SQLite file.
-        if storage and not Path(storage).is_file():
-            raise click.ClickException(
-                f"Ontology version store '{storage}' does not exist."
-            )
+        # Keep the previous --storage check for file paths (opening a missing
+        # path would create an empty SQLite file); PostgreSQL DSNs are not
+        # files, but must not leak their password in error messages.
+        from .change_management.version_storage import is_postgres_dsn
+
+        if storage and not is_postgres_dsn(str(storage)) and not Path(str(storage)).is_file():
+            import re
+
+            shown = re.sub(r"(://[^:@/]+):[^/]*@", r"\1:***@", str(storage))
+            message = f"Ontology version store '{shown}' does not exist."
+            if storage_path:
+                # Preserve click.Path(exists=True)'s usage-error exit code (2)
+                # for a bad --storage flag value.
+                raise click.UsageError(f"Invalid value for '--storage': {message}")
+            raise click.ClickException(message)
         manager = (
             OntologyVersionManager(storage_path=storage)
             if storage

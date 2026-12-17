@@ -29,6 +29,8 @@ from .version_storage import (
     VersionStorage,
     InMemoryVersionStorage,
     SQLiteVersionStorage,
+    PostgresVersionStorage,
+    is_postgres_dsn,
     compute_checksum,
     verify_checksum,
 )
@@ -48,13 +50,17 @@ class BaseVersionManager(ABC):
         Initialize base version manager.
 
         Args:
-            storage_path: Path to SQLite database for persistent storage.
-                         If None, uses in-memory storage.
+            storage_path: Path to a SQLite database file, or a ``postgresql://`` /
+                ``postgres://`` DSN to use PostgreSQL storage. If None, uses
+                in-memory storage.
         """
         self.logger = get_logger(self.__class__.__name__.lower())
 
         # Initialize storage backend
-        if storage_path:
+        if storage_path and is_postgres_dsn(storage_path):
+            self.storage = PostgresVersionStorage(str(storage_path))
+            self.logger.info("Initialized with PostgreSQL storage")
+        elif storage_path:
             self.storage = SQLiteVersionStorage(storage_path)
             self.logger.info(f"Initialized with SQLite storage: {storage_path}")
         else:

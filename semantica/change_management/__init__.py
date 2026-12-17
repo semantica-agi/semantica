@@ -25,6 +25,7 @@ from .version_storage import (
     VersionStorage,
     InMemoryVersionStorage,
     SQLiteVersionStorage,
+    PostgresVersionStorage,
     compute_checksum,
     verify_checksum
 )
@@ -43,6 +44,7 @@ __all__ = [
     "VersionStorage",
     "InMemoryVersionStorage", 
     "SQLiteVersionStorage",
+    "PostgresVersionStorage",
     
     # Integrity utilities
     "compute_checksum",

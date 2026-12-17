@@ -25,6 +25,7 @@ icon: "clock-rotate-left"
 | `OntologyVersionManager` | Schema versioning with structural diff support |
 | `InMemoryVersionStorage` | Fast in-memory storage for dev and testing: no persistence |
 | `SQLiteVersionStorage` | Production storage: persists to a local SQLite file |
+| `PostgresVersionStorage` | Persistent PostgreSQL storage via optional `psycopg` (v3); schema scoped by the DSN's `search_path` |
 | `compute_checksum()` | Returns SHA-256 fingerprint of any dict (graph snapshot, ontology snapshot) |
 | `verify_checksum()` | Detects tampering by recomputing and comparing the stored checksum inside a snapshot dict |
 
@@ -95,7 +96,7 @@ Version control for knowledge graphs: snapshot, diff, and rollback.
 
 | Parameter | Type | Default | Description |
 | :--------- | :---- | :------- | :----------- |
-| `storage_path` | `str` | `None` | Path to SQLite database; uses in-memory if omitted |
+| `storage_path` | `str` | `None` | Path to SQLite database, or a `postgresql://` DSN to use `PostgresVersionStorage`; uses in-memory if omitted |
 
 ### List and Retrieve
 

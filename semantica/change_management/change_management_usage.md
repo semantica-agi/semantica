@@ -112,13 +112,23 @@ print(f"Description: {entry.description}")
 Abstract base class for storage implementations.
 
 ```python
-from semantica.change_management import VersionStorage, InMemoryVersionStorage, SQLiteVersionStorage
+from semantica.change_management import (
+    VersionStorage, InMemoryVersionStorage, SQLiteVersionStorage, PostgresVersionStorage
+)
 
 # In-memory storage (development/testing)
 memory_storage = InMemoryVersionStorage()
 
 # Persistent SQLite storage (production)
 sqlite_storage = SQLiteVersionStorage("versions.db")
+
+# Persistent PostgreSQL storage (optional dependency: psycopg v3).
+# The DSN's search_path selects an existing schema; tables are created on
+# first use. Passing a postgresql:// DSN as ``storage_path`` to a version
+# manager (e.g. OntologyVersionManager) selects this backend automatically.
+pg_storage = PostgresVersionStorage(
+    "postgresql://user:password@host:5432/db?options=-csearch_path%3Dsemantica_versions"
+)
 
 # Common operations for all storage backends
 snapshot = {

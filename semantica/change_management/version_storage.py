@@ -581,6 +581,314 @@ class SQLiteVersionStorage(VersionStorage):
                 conn.close()
 
 
+def is_postgres_dsn(value: Any) -> bool:
+    """Return True when *value* is a PostgreSQL DSN (``postgresql://`` / ``postgres://``)."""
+    return isinstance(value, str) and value.startswith(("postgresql://", "postgres://"))
+
+
+def _psycopg():
+    """Import psycopg lazily so SQLite/in-memory users don't need the driver."""
+    try:
+        import psycopg
+    except ImportError as exc:  # pragma: no cover - optional dependency
+        raise ProcessingError(
+            "PostgreSQL version storage requires psycopg; install it with "
+            "`pip install 'psycopg[binary]'`"
+        ) from exc
+    return psycopg
+
+
+class PostgresVersionStorage(VersionStorage):
+    """
+    PostgreSQL-based persistent version storage implementation.
+
+    Selected by passing a ``postgresql://`` / ``postgres://`` DSN as
+    ``storage_path``. The target schema must already exist (scope the DSN with
+    ``?options=-csearch_path%3D<schema>``); tables are created on first use.
+    Requires the optional ``psycopg`` (v3) driver.
+    """
+
+    def __init__(self, dsn: str):
+        self.storage_path = str(dsn)
+        self.dsn = str(dsn)
+        self._lock = threading.RLock()
+        self.logger = get_logger("postgres_storage")
+        self._init_database()
+
+    def _connect(self):
+        return _psycopg().connect(self.dsn)
+
+    def _init_database(self) -> None:
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS versions (
+                            label TEXT PRIMARY KEY,
+                            timestamp TEXT NOT NULL,
+                            author TEXT NOT NULL,
+                            description TEXT NOT NULL,
+                            checksum TEXT NOT NULL,
+                            snapshot_data TEXT NOT NULL,
+                            created_at TEXT NOT NULL
+                        )
+                        """
+                    )
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS version_tags (
+                            tag_name TEXT PRIMARY KEY,
+                            version_label TEXT NOT NULL
+                        )
+                        """
+                    )
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS mutation_log (
+                            id BIGSERIAL PRIMARY KEY,
+                            timestamp TEXT,
+                            operation TEXT,
+                            entity_id TEXT,
+                            payload TEXT,
+                            version_label TEXT
+                        )
+                        """
+                    )
+            except psycopg.Error as e:
+                raise ProcessingError(
+                    f"Failed to initialize PostgreSQL version database: {e}"
+                ) from e
+            self.logger.debug("Initialized PostgreSQL version database")
+
+    def save(self, snapshot: Dict[str, Any]) -> None:
+        """Save snapshot to PostgreSQL database."""
+        label = snapshot.get("label")
+        if not label:
+            raise ValidationError("Snapshot must have a 'label' field")
+
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    row = conn.execute(
+                        "SELECT label FROM versions WHERE label = %s", (label,)
+                    ).fetchone()
+                    if row:
+                        raise ValidationError(f"Version '{label}' already exists")
+
+                    conn.execute(
+                        """
+                        INSERT INTO versions
+                        (label, timestamp, author, description, checksum, snapshot_data, created_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            label,
+                            snapshot.get("timestamp", ""),
+                            snapshot.get("author", ""),
+                            snapshot.get("description", ""),
+                            snapshot.get("checksum", ""),
+                            json.dumps(snapshot),
+                            datetime.now().isoformat(),
+                        ),
+                    )
+            except psycopg.Error as e:
+                raise ProcessingError(f"Failed to save version to database: {e}") from e
+            self.logger.debug(f"Saved version '{label}' to PostgreSQL database")
+
+    def get(self, label: str) -> Optional[Dict[str, Any]]:
+        """Retrieve snapshot from PostgreSQL database."""
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    row = conn.execute(
+                        "SELECT snapshot_data FROM versions WHERE label = %s", (label,)
+                    ).fetchone()
+                return json.loads(row[0]) if row else None
+            except psycopg.Error as e:
+                raise ProcessingError(
+                    f"Failed to retrieve version from database: {e}"
+                ) from e
+
+    def list_all(self) -> List[Dict[str, Any]]:
+        """List all snapshots in PostgreSQL database."""
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    rows = conn.execute(
+                        "SELECT snapshot_data FROM versions ORDER BY timestamp DESC"
+                    ).fetchall()
+            except psycopg.Error as e:
+                raise ProcessingError(
+                    f"Failed to list versions from database: {e}"
+                ) from e
+
+        metadata_list = []
+        for row in rows:
+            snapshot = json.loads(row[0])
+            entities, relationships = _snapshot_collections(snapshot)
+            metadata_list.append(
+                {
+                    "label": snapshot.get("label"),
+                    "version_id": snapshot.get("version_id", snapshot.get("label")),
+                    "graph_uri": snapshot.get("graph_uri"),
+                    "timestamp": snapshot.get("timestamp"),
+                    "author": snapshot.get("author"),
+                    "description": snapshot.get("description"),
+                    "checksum": snapshot.get("checksum"),
+                    "entity_count": len(entities),
+                    "relationship_count": len(relationships),
+                }
+            )
+        return metadata_list
+
+    def exists(self, label: str) -> bool:
+        """Check if version exists in PostgreSQL database."""
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    row = conn.execute(
+                        "SELECT 1 FROM versions WHERE label = %s", (label,)
+                    ).fetchone()
+                return row is not None
+            except psycopg.Error as e:
+                raise ProcessingError(
+                    f"Failed to check version existence: {e}"
+                ) from e
+
+    def delete(self, label: str) -> bool:
+        """Delete version from PostgreSQL database."""
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    cursor = conn.execute(
+                        "DELETE FROM versions WHERE label = %s", (label,)
+                    )
+                    deleted = cursor.rowcount > 0
+            except psycopg.Error as e:
+                raise ProcessingError(
+                    f"Failed to delete version from database: {e}"
+                ) from e
+            if deleted:
+                self.logger.debug(f"Deleted version '{label}' from PostgreSQL database")
+            return deleted
+
+    def save_tag(self, tag_name: str, version_label: str) -> None:
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO version_tags (tag_name, version_label)
+                        VALUES (%s, %s)
+                        ON CONFLICT (tag_name)
+                        DO UPDATE SET version_label = EXCLUDED.version_label
+                        """,
+                        (tag_name, version_label),
+                    )
+            except psycopg.Error as e:
+                raise ProcessingError(f"Failed to save tag: {e}") from e
+
+    def get_tag(self, tag_name: str) -> Optional[str]:
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    row = conn.execute(
+                        "SELECT version_label FROM version_tags WHERE tag_name = %s",
+                        (tag_name,),
+                    ).fetchone()
+                return row[0] if row else None
+            except psycopg.Error as e:
+                raise ProcessingError(f"Failed to get tag: {e}") from e
+
+    def list_tags(self) -> Dict[str, str]:
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    rows = conn.execute(
+                        "SELECT tag_name, version_label FROM version_tags"
+                    ).fetchall()
+                return {row[0]: row[1] for row in rows}
+            except psycopg.Error as e:
+                raise ProcessingError(f"Failed to list tags: {e}") from e
+
+    def save_mutation(self, mutation: Dict[str, Any]) -> None:
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO mutation_log
+                        (timestamp, operation, entity_id, payload, version_label)
+                        VALUES (%s, %s, %s, %s, %s)
+                        """,
+                        (
+                            mutation.get("timestamp"),
+                            mutation.get("operation"),
+                            mutation.get("entity_id"),
+                            json.dumps(mutation.get("payload", {})),
+                            mutation.get("version_label"),
+                        ),
+                    )
+            except psycopg.Error as e:
+                raise ProcessingError(f"Failed to save mutation: {e}") from e
+
+    def get_entity_history(self, entity_id: str) -> List[Dict[str, Any]]:
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    rows = conn.execute(
+                        """
+                        SELECT timestamp, operation, entity_id, payload, version_label
+                        FROM mutation_log
+                        WHERE entity_id = %s
+                        ORDER BY id ASC
+                        """,
+                        (entity_id,),
+                    ).fetchall()
+            except psycopg.Error as e:
+                raise ProcessingError(f"Failed to get entity history: {e}") from e
+        return [
+            {
+                "timestamp": row[0],
+                "operation": row[1],
+                "entity_id": row[2],
+                "payload": json.loads(row[3]) if row[3] else {},
+                "version_label": row[4],
+            }
+            for row in rows
+        ]
+
+    def assign_version_to_unlabeled_mutations(self, version_label: str) -> None:
+        psycopg = _psycopg()
+        with self._lock:
+            try:
+                with psycopg.connect(self.dsn) as conn:
+                    conn.execute(
+                        """
+                        UPDATE mutation_log
+                        SET version_label = %s
+                        WHERE version_label IS NULL
+                        """,
+                        (version_label,),
+                    )
+            except psycopg.Error as e:
+                raise ProcessingError(
+                    f"Failed to assign version label to mutations: {e}"
+                ) from e
+
+
 def compute_checksum(data: Dict[str, Any]) -> str:
     """
     Compute SHA-256 checksum for version data.
