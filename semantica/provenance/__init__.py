@@ -48,7 +48,7 @@ from .schemas import (
     ActivityRecord,
     Invalidation,
 )
-from .storage import ProvenanceStorage, InMemoryStorage, SQLiteStorage
+from .storage import ProvenanceStorage, InMemoryStorage, SQLiteStorage, PostgresStorage
 from .manager import ProvenanceManager, default_storage_path, storage_path_from_env
 from .integrity import compute_checksum, verify_checksum
 
@@ -64,6 +64,7 @@ __all__ = [
     "ProvenanceStorage",
     "InMemoryStorage",
     "SQLiteStorage",
+    "PostgresStorage",
     
     # Manager
     "ProvenanceManager",
