@@ -2875,6 +2875,48 @@ class TestOntology:
         assert result.exit_code == 2
         assert "does not exist" in _flatten(result.output)
 
+    def test_version_redacts_malformed_dsn_and_keyword_credentials(self, runner, graph_cfg):
+        secret = "FAKE_SECRET_LEAK_CANARY"
+        for value in (
+            f"postgresql:/user:{secret}@host/db",
+            f"host=db user=u password={secret}",
+        ):
+            result = runner.invoke(
+                cli_module.main,
+                ["--config", graph_cfg, "ontology", "version",
+                 "--storage", value, "--json"],
+            )
+            assert result.exit_code == 2
+            assert secret not in _flatten(result.output)
+            assert "***" in _flatten(result.output) or "password" in _flatten(result.output)
+
+    def test_version_rejects_empty_storage_flag(self, runner, graph_cfg):
+        result = runner.invoke(
+            cli_module.main,
+            ["--config", graph_cfg, "ontology", "version", "--storage", "", "--json"],
+        )
+        assert result.exit_code == 2
+        assert "path cannot be empty" in _flatten(result.output)
+
+    def test_version_accepts_postgres_dsn(self, runner, graph_cfg, monkeypatch):
+        class _FakeManager:
+            def __init__(self, storage_path=None):
+                self.storage_path = storage_path
+
+            def list_versions(self):
+                return [{"label": "v1", "timestamp": "2024-01-01T00:00:00"}]
+
+        monkeypatch.setattr(
+            "semantica.change_management.OntologyVersionManager", _FakeManager
+        )
+        dsn = "postgresql://user:***@host:5432/db?options=-csearch_path%3Dsemantica_versions"
+        result = runner.invoke(
+            cli_module.main,
+            ["--config", graph_cfg, "ontology", "version", "--storage", dsn, "--json"],
+        )
+        _ok(result)
+        assert _json_output(result)["label"] == "v1"
+
     def test_version_rejects_a_missing_configured_store(self, runner, tmp_path):
         """The config key must not create an empty store either."""
         cfg = tmp_path / "cfg.yaml"

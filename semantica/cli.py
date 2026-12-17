@@ -5117,7 +5117,7 @@ def ontology_health(cli_ctx: CLIContext, fmt: str, local_json: bool) -> None:
 
 @ontology.command("version")
 @click.option("--storage", "storage_path", default=None,
-              help="SQLite store or postgresql:// DSN holding saved ontology snapshots.")
+              help="SQLite store or postgresql:// / postgres:// DSN holding saved ontology snapshots.")
 @click.option("--json", "local_json", is_flag=True, default=False)
 @click.pass_obj
 def ontology_version(cli_ctx: CLIContext, storage_path: Optional[str],
@@ -5138,7 +5138,11 @@ def ontology_version(cli_ctx: CLIContext, storage_path: Optional[str],
         # had saved (#1814 review). Resolve the shared store from the flag or
         # `custom.ontology.version_storage_path` — Config keeps a fixed set of
         # sections, so a setting outside them only survives under `custom`.
-        storage = storage_path or cli_ctx.config.get(
+        if storage_path is not None and not str(storage_path).strip():
+            raise click.UsageError(
+                "Invalid value for '--storage': path cannot be empty."
+            )
+        storage = storage_path if storage_path is not None else cli_ctx.config.get(
             "custom.ontology.version_storage_path"
         )
         # Keep the previous --storage check for file paths (opening a missing
@@ -5146,10 +5150,26 @@ def ontology_version(cli_ctx: CLIContext, storage_path: Optional[str],
         # files, but must not leak their password in error messages.
         from .change_management.version_storage import is_postgres_dsn
 
-        if storage and not is_postgres_dsn(str(storage)) and not Path(str(storage)).is_file():
+        def _redact_store_value(value: object) -> str:
             import re
 
-            shown = re.sub(r"(://[^:@/]+):[^/]*@", r"\1:***@", str(storage))
+            text = str(value)
+            # URL userinfo, including malformed `${scheme}:/user:pw@host` forms.
+            text = re.sub(
+                r"(?i)\b([a-z][a-z0-9+.-]*):(/{1,2})([^/@\s:]+):[^@\s]*@",
+                r"\1:\2\3:***@",
+                text,
+            )
+            # libpq keyword/value DSNs and query parameters (password=...).
+            text = re.sub(
+                r"(?i)(password\s*=\s*)('(?:[^']|'')*'|\"[^\"]*\"|\S+)",
+                r"\1***",
+                text,
+            )
+            return text
+
+        if storage and not is_postgres_dsn(str(storage)) and not Path(str(storage)).is_file():
+            shown = _redact_store_value(storage)
             message = f"Ontology version store '{shown}' does not exist."
             if storage_path:
                 # Preserve click.Path(exists=True)'s usage-error exit code (2)

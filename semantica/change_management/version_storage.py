@@ -2,12 +2,14 @@
 Version Storage Module
 
 This module provides abstract storage interfaces and concrete implementations
-for persistent version management in Semantica.
+for persistent version management in Semantica (in-memory, SQLite, and
+optional PostgreSQL backends).
 
 Key Features:
     - Abstract VersionStorage interface
     - In-memory storage implementation
     - SQLite-based persistent storage implementation
+    - PostgreSQL-based persistent storage implementation (optional psycopg)
     - Checksum computation and validation
     - Thread-safe operations
     - Tagging and Granular Mutation Logging (Audit Trail)
@@ -16,6 +18,7 @@ Main Classes:
     - VersionStorage: Abstract base class for storage backends
     - InMemoryVersionStorage: Dictionary-based in-memory storage
     - SQLiteVersionStorage: SQLite-based persistent storage
+    - PostgresVersionStorage: PostgreSQL-based persistent storage (DSN-selected)
 
 Example Usage:
     >>> from semantica.change_management.version_storage import SQLiteVersionStorage
@@ -672,17 +675,12 @@ class PostgresVersionStorage(VersionStorage):
         with self._lock:
             try:
                 with psycopg.connect(self.dsn) as conn:
-                    row = conn.execute(
-                        "SELECT label FROM versions WHERE label = %s", (label,)
-                    ).fetchone()
-                    if row:
-                        raise ValidationError(f"Version '{label}' already exists")
-
-                    conn.execute(
+                    cursor = conn.execute(
                         """
                         INSERT INTO versions
                         (label, timestamp, author, description, checksum, snapshot_data, created_at)
                         VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (label) DO NOTHING
                         """,
                         (
                             label,
@@ -694,6 +692,8 @@ class PostgresVersionStorage(VersionStorage):
                             datetime.now().isoformat(),
                         ),
                     )
+                    if cursor.rowcount == 0:
+                        raise ValidationError(f"Version '{label}' already exists")
             except psycopg.Error as e:
                 raise ProcessingError(f"Failed to save version to database: {e}") from e
             self.logger.debug(f"Saved version '{label}' to PostgreSQL database")

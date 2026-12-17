@@ -43,6 +43,8 @@ class BaseVersionManager(ABC):
     Abstract base class for enhanced version managers.
 
     Provides common functionality for version management across different data types.
+    Storage is in-memory when ``storage_path`` is omitted, SQLite when given a
+    filesystem path, and PostgreSQL when given a ``postgresql://`` DSN.
     """
 
     def __init__(self, storage_path: Optional[str] = None):

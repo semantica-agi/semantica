@@ -2,7 +2,7 @@
 Enhanced Change Management Module for Semantica
 
 This module provides comprehensive change management capabilities including:
-- Persistent version storage (SQLite and in-memory)
+- Persistent version storage (SQLite, PostgreSQL and in-memory)
 - Detailed change tracking and diff algorithms
 - Standardized metadata and audit trails
 - Data integrity verification with checksums
@@ -14,6 +14,7 @@ Public API:
     VersionStorage: Abstract storage interface
     InMemoryVersionStorage: Fast in-memory storage backend
     SQLiteVersionStorage: Persistent SQLite storage backend
+    PostgresVersionStorage: Persistent PostgreSQL storage backend (optional psycopg)
     compute_checksum: SHA-256 checksum computation
     verify_checksum: Data integrity verification
     EnhancedTemporalVersionManager: Advanced KG version management

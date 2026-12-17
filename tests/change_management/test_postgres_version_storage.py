@@ -116,3 +116,27 @@ def test_manager_selects_postgres_storage(storage):
     storage.save(_snapshot("v1.0"))
     assert manager.get_version("v1.0")["label"] == "v1.0"
     assert [v["label"] for v in manager.list_versions()] == ["v1.0"]
+
+
+def test_empty_storage_and_null_payload(storage):
+    assert storage.list_all() == []
+    assert storage.list_tags() == {}
+    assert storage.get_entity_history("nobody") == []
+
+    import psycopg
+
+    with psycopg.connect(PG_DSN) as conn:
+        conn.execute(
+            "INSERT INTO mutation_log (timestamp, operation, entity_id, payload) "
+            "VALUES ('t0', 'add', 'e1', NULL)"
+        )
+    history = storage.get_entity_history("e1")
+    assert history == [
+        {
+            "timestamp": "t0",
+            "operation": "add",
+            "entity_id": "e1",
+            "payload": {},
+            "version_label": None,
+        }
+    ]
