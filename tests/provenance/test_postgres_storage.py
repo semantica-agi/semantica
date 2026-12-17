@@ -7,6 +7,8 @@ Skipped when the variable is unset so the default suite stays SQLite-only.
 from __future__ import annotations
 
 import os
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -65,6 +67,73 @@ def test_update_replaces_row_and_keeps_chain_valid(manager):
 def test_clear(manager):
     manager.track_entity("e1", source="doc1")
     assert manager.storage.clear() >= 1
+    assert manager.storage.retrieve_all() == []
+
+
+def test_clear_serializes_with_concurrent_writer(manager):
+    """clear() takes the same advisory lock as writers.
+
+    A writer holds a transaction with an uncommitted insert while clear()
+    runs concurrently.  Without the lock, clear() counts only the committed
+    row, deletes it and returns 1, then the writer's row commits: the
+    returned count no longer matches the rows removed and the table is not
+    empty.  With the lock, clear() waits for the writer and counts/deletes
+    both rows.
+    """
+    import psycopg
+
+    manager.track_entity("e1", source="doc1")
+
+    writer_locked = threading.Event()
+    release_writer = threading.Event()
+    clear_result = {}
+    errors = []
+
+    def writer():
+        try:
+            with manager.storage.transaction() as conn:
+                manager.track_entity("e2", source="doc2", _conn=conn)
+                writer_locked.set()
+                if not release_writer.wait(timeout=15):
+                    raise TimeoutError("writer was not released")
+        except Exception as exc:  # pragma: no cover - surfaced via errors
+            errors.append(exc)
+
+    def clearer():
+        try:
+            clear_result["count"] = manager.storage.clear()
+        except Exception as exc:  # pragma: no cover - surfaced via errors
+            errors.append(exc)
+
+    writer_thread = threading.Thread(target=writer)
+    writer_thread.start()
+    assert writer_locked.wait(timeout=15)
+
+    clear_thread = threading.Thread(target=clearer)
+    clear_thread.start()
+    try:
+        blocked = False
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and clear_thread.is_alive():
+            with psycopg.connect(PG_DSN, autocommit=True) as conn:
+                waiting = conn.execute(
+                    "SELECT COUNT(*) FROM pg_locks l "
+                    "JOIN pg_database d ON d.oid = l.database "
+                    "WHERE l.locktype = 'advisory' AND NOT l.granted "
+                    "AND d.datname = current_database()"
+                ).fetchone()[0]
+            if waiting:
+                blocked = True
+                break
+            time.sleep(0.05)
+        assert blocked, "clear() did not wait for the writers' advisory lock"
+    finally:
+        release_writer.set()
+        writer_thread.join(timeout=15)
+        clear_thread.join(timeout=15)
+
+    assert not errors, errors
+    assert clear_result["count"] == 2
     assert manager.storage.retrieve_all() == []
 
 

@@ -1500,16 +1500,22 @@ class PostgresStorage(ProvenanceStorage):
         return descendants
 
     def clear(self) -> int:
-        conn = self._connect()
-        try:
-            cursor = conn.cursor()
-            cursor.execute("SELECT COUNT(*) FROM provenance")
-            count = cursor.fetchone()[0]
-            cursor.execute("DELETE FROM provenance")
-            conn.commit()
+        """Clear all provenance data.
+
+        Runs the count and delete inside the same advisory-locked transaction
+        used by writers, so a concurrent insert cannot commit between the two
+        statements (which would delete a row that was not included in the
+        returned count, or report a deletion that did not happen).
+
+        Returns:
+            Number of entries cleared
+        """
+        with self.transaction() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT COUNT(*) FROM provenance")
+                count = cursor.fetchone()[0]
+                cursor.execute("DELETE FROM provenance")
             return count
-        finally:
-            conn.close()
 
     def _row_to_entry(self, row: tuple) -> ProvenanceEntry:
         return ProvenanceEntry(
