@@ -117,8 +117,8 @@ class TemporalVersionManager(BaseVersionManager):
         Initialize enhanced temporal version manager.
 
         Args:
-            storage_path: Path to SQLite database file for persistent storage.
-                         If None, uses in-memory storage
+            storage_path: Path to a SQLite database file, or a ``postgresql://``
+                DSN for PostgreSQL storage. If None, uses in-memory storage
             **config: Additional configuration options
         """
         super().__init__(storage_path)
@@ -539,8 +539,8 @@ class OntologyVersionManager(BaseVersionManager):
         Initialize enhanced version manager.
 
         Args:
-            storage_path: Path to SQLite database file for persistent storage.
-                         If None, uses in-memory storage
+            storage_path: Path to a SQLite database file, or a ``postgresql://``
+                DSN for PostgreSQL storage. If None, uses in-memory storage
             **config: Additional configuration options
         """
         super().__init__(storage_path)

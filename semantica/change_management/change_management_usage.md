@@ -119,7 +119,7 @@ from semantica.change_management import (
 # In-memory storage (development/testing)
 memory_storage = InMemoryVersionStorage()
 
-# Persistent SQLite storage (production)
+# Persistent SQLite storage (local file)
 sqlite_storage = SQLiteVersionStorage("versions.db")
 
 # Persistent PostgreSQL storage (optional dependency: psycopg v3).

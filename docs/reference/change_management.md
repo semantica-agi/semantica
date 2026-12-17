@@ -206,7 +206,7 @@ print("Properties added: ", diff["properties_added"])
 ## VersionStorage Backends
 
 <Tabs>
-  <Tab title="SQLite (production)">
+  <Tab title="SQLite (local file)">
     ```python
     from semantica.change_management import SQLiteVersionStorage, TemporalVersionManager
 

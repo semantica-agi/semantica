@@ -5148,28 +5148,10 @@ def ontology_version(cli_ctx: CLIContext, storage_path: Optional[str],
         # Keep the previous --storage check for file paths (opening a missing
         # path would create an empty SQLite file); PostgreSQL DSNs are not
         # files, but must not leak their password in error messages.
-        from .change_management.version_storage import is_postgres_dsn
-
-        def _redact_store_value(value: object) -> str:
-            import re
-
-            text = str(value)
-            # URL userinfo, including malformed `${scheme}:/user:pw@host` forms.
-            text = re.sub(
-                r"(?i)\b([a-z][a-z0-9+.-]*):(/{1,2})([^/@\s:]+):[^@\s]*@",
-                r"\1:\2\3:***@",
-                text,
-            )
-            # libpq keyword/value DSNs and query parameters (password=...).
-            text = re.sub(
-                r"(?i)(password\s*=\s*)('(?:[^']|'')*'|\"[^\"]*\"|\S+)",
-                r"\1***",
-                text,
-            )
-            return text
+        from .change_management.version_storage import is_postgres_dsn, redact_dsn
 
         if storage and not is_postgres_dsn(str(storage)) and not Path(str(storage)).is_file():
-            shown = _redact_store_value(storage)
+            shown = redact_dsn(storage)
             message = f"Ontology version store '{shown}' does not exist."
             if storage_path:
                 # Preserve click.Path(exists=True)'s usage-error exit code (2)

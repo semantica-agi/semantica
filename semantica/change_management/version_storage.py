@@ -32,6 +32,7 @@ License: MIT
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 import warnings
@@ -589,6 +590,32 @@ def is_postgres_dsn(value: Any) -> bool:
     return isinstance(value, str) and value.startswith(("postgresql://", "postgres://"))
 
 
+def redact_dsn(value: Any) -> str:
+    """Redact credentials from a DSN/path string for safe display."""
+    text = str(value)
+
+    def _mask_url(match: "re.Match[str]") -> str:
+        scheme, sep, userinfo = match.group(1), match.group(2), match.group(3)
+        if ":" in userinfo:
+            user = userinfo.split(":", 1)[0]
+            return f"{scheme}:{sep}{user}:***@"
+        return f"{scheme}:{sep}***@"
+
+    # Greedy up to the last '@' before the path/query, so an unencoded '@' in
+    # the password is masked too; the username may be empty.
+    text = re.sub(r"(?i)\b([a-z][a-z0-9+.-]*):(/{1,2})([^/\s]*)@", _mask_url, text)
+    # libpq keyword/value DSNs and query parameters (password=...), including
+    # single/double-quoted values with backslash escapes.
+    text = re.sub(
+        r"(?i)(password\s*=\s*)('(?:[^'\\]|\\.|'')*'|\"(?:[^\"\\]|\\.)*\"|\S+)",
+        r"\1***",
+        text,
+    )
+    # Credential fragments echoed by drivers (e.g. host '...@...').
+    text = re.sub(r"'[^']*@[^']*'", "'***'", text)
+    return text
+
+
 def _psycopg():
     """Import psycopg lazily so SQLite/in-memory users don't need the driver."""
     try:
@@ -661,7 +688,7 @@ class PostgresVersionStorage(VersionStorage):
                     )
             except psycopg.Error as e:
                 raise ProcessingError(
-                    f"Failed to initialize PostgreSQL version database: {e}"
+                    f"Failed to initialize PostgreSQL version database: {redact_dsn(e)}"
                 ) from e
             self.logger.debug("Initialized PostgreSQL version database")
 
@@ -695,7 +722,7 @@ class PostgresVersionStorage(VersionStorage):
                     if cursor.rowcount == 0:
                         raise ValidationError(f"Version '{label}' already exists")
             except psycopg.Error as e:
-                raise ProcessingError(f"Failed to save version to database: {e}") from e
+                raise ProcessingError(f"Failed to save version to database: {redact_dsn(e)}") from e
             self.logger.debug(f"Saved version '{label}' to PostgreSQL database")
 
     def get(self, label: str) -> Optional[Dict[str, Any]]:
@@ -710,7 +737,7 @@ class PostgresVersionStorage(VersionStorage):
                 return json.loads(row[0]) if row else None
             except psycopg.Error as e:
                 raise ProcessingError(
-                    f"Failed to retrieve version from database: {e}"
+                    f"Failed to retrieve version from database: {redact_dsn(e)}"
                 ) from e
 
     def list_all(self) -> List[Dict[str, Any]]:
@@ -724,7 +751,7 @@ class PostgresVersionStorage(VersionStorage):
                     ).fetchall()
             except psycopg.Error as e:
                 raise ProcessingError(
-                    f"Failed to list versions from database: {e}"
+                    f"Failed to list versions from database: {redact_dsn(e)}"
                 ) from e
 
         metadata_list = []
@@ -758,7 +785,7 @@ class PostgresVersionStorage(VersionStorage):
                 return row is not None
             except psycopg.Error as e:
                 raise ProcessingError(
-                    f"Failed to check version existence: {e}"
+                    f"Failed to check version existence: {redact_dsn(e)}"
                 ) from e
 
     def delete(self, label: str) -> bool:
@@ -773,7 +800,7 @@ class PostgresVersionStorage(VersionStorage):
                     deleted = cursor.rowcount > 0
             except psycopg.Error as e:
                 raise ProcessingError(
-                    f"Failed to delete version from database: {e}"
+                    f"Failed to delete version from database: {redact_dsn(e)}"
                 ) from e
             if deleted:
                 self.logger.debug(f"Deleted version '{label}' from PostgreSQL database")
@@ -794,7 +821,7 @@ class PostgresVersionStorage(VersionStorage):
                         (tag_name, version_label),
                     )
             except psycopg.Error as e:
-                raise ProcessingError(f"Failed to save tag: {e}") from e
+                raise ProcessingError(f"Failed to save tag: {redact_dsn(e)}") from e
 
     def get_tag(self, tag_name: str) -> Optional[str]:
         psycopg = _psycopg()
@@ -807,7 +834,7 @@ class PostgresVersionStorage(VersionStorage):
                     ).fetchone()
                 return row[0] if row else None
             except psycopg.Error as e:
-                raise ProcessingError(f"Failed to get tag: {e}") from e
+                raise ProcessingError(f"Failed to get tag: {redact_dsn(e)}") from e
 
     def list_tags(self) -> Dict[str, str]:
         psycopg = _psycopg()
@@ -819,7 +846,7 @@ class PostgresVersionStorage(VersionStorage):
                     ).fetchall()
                 return {row[0]: row[1] for row in rows}
             except psycopg.Error as e:
-                raise ProcessingError(f"Failed to list tags: {e}") from e
+                raise ProcessingError(f"Failed to list tags: {redact_dsn(e)}") from e
 
     def save_mutation(self, mutation: Dict[str, Any]) -> None:
         psycopg = _psycopg()
@@ -841,7 +868,7 @@ class PostgresVersionStorage(VersionStorage):
                         ),
                     )
             except psycopg.Error as e:
-                raise ProcessingError(f"Failed to save mutation: {e}") from e
+                raise ProcessingError(f"Failed to save mutation: {redact_dsn(e)}") from e
 
     def get_entity_history(self, entity_id: str) -> List[Dict[str, Any]]:
         psycopg = _psycopg()
@@ -858,7 +885,7 @@ class PostgresVersionStorage(VersionStorage):
                         (entity_id,),
                     ).fetchall()
             except psycopg.Error as e:
-                raise ProcessingError(f"Failed to get entity history: {e}") from e
+                raise ProcessingError(f"Failed to get entity history: {redact_dsn(e)}") from e
         return [
             {
                 "timestamp": row[0],
@@ -885,7 +912,7 @@ class PostgresVersionStorage(VersionStorage):
                     )
             except psycopg.Error as e:
                 raise ProcessingError(
-                    f"Failed to assign version label to mutations: {e}"
+                    f"Failed to assign version label to mutations: {redact_dsn(e)}"
                 ) from e
 
 

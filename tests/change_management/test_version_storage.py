@@ -319,3 +319,22 @@ class TestChecksumUtilities:
         snapshot["checksum"] = checksum
         
         assert verify_checksum(snapshot) is False
+
+
+def test_redact_dsn_masks_credentials():
+    from semantica.change_management.version_storage import redact_dsn
+
+    cases = [
+        "postgresql://user:realpw@host:5432/db",
+        "postgresql:/user:p@ssSECRET@host/db",
+        "postgresql:/:@SECRET@host/db",
+        "host=db password='a\\'bSECRET'",
+        "host=db password='SECRET'",
+        "postgresql://host/db?password=SECRET",
+        "failed to resolve host 'ssSECRET@127.0.0.1'",
+    ]
+    for raw in cases:
+        out = redact_dsn(raw)
+        assert "SECRET" not in out, (raw, out)
+        assert "realpw" not in out, (raw, out)
+    assert ":5432/db" in redact_dsn(cases[0])

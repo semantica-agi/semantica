@@ -2879,7 +2879,10 @@ class TestOntology:
         secret = "FAKE_SECRET_LEAK_CANARY"
         for value in (
             f"postgresql:/user:{secret}@host/db",
+            f"postgresql:/user:p@{secret}@host/db",
+            f"postgresql:/:@{secret}@host/db",
             f"host=db user=u password={secret}",
+            f"host=db password='a\\'b{secret}'",
         ):
             result = runner.invoke(
                 cli_module.main,
