@@ -78,8 +78,6 @@ class PaperPilotIngestor:
         self.config.update(kwargs)
 
         self.progress_tracker = get_progress_tracker()
-        if not self.progress_tracker.enabled:
-            self.progress_tracker.enabled = True
 
         self.logger.debug("PaperPilot ingestor initialized")
 
@@ -143,6 +141,19 @@ class PaperPilotIngestor:
         if not path.exists() or not path.is_file():
             raise ValidationError(f"File not found: {path}")
 
+        max_bytes = 100 * 1024 * 1024
+        if path.stat().st_size > max_bytes:
+            raise ValidationError(
+                f"File '{path}' exceeds maximum allowed size of {max_bytes} bytes."
+            )
+
+        sensitive_tokens = ("api_key", "token", "secret", "password", "credential", "auth")
+        safe_options = {
+            k: v
+            for k, v in options.items()
+            if not any(tok in k.lower() for tok in sensitive_tokens)
+        }
+
         paperpilot = self._import_paperpilot()
         inferred_format = format or (path.suffix.lstrip(".").lower() or None)
 
@@ -161,7 +172,7 @@ class PaperPilotIngestor:
                         "format": inferred_format,
                         "page_chunks": page_chunks,
                         "size_bytes": len(data),
-                        **options,
+                        **safe_options,
                     },
                 )
             else:
@@ -180,7 +191,7 @@ class PaperPilotIngestor:
                         "max_tokens": max_tokens,
                         "overlap": overlap,
                         "size_bytes": len(data),
-                        **options,
+                        **safe_options,
                     },
                 )
         except (ValidationError, ImportError):
@@ -221,21 +232,28 @@ class PaperPilotIngestor:
         if not dir_path.exists() or not dir_path.is_dir():
             raise ValidationError(f"Directory not found: {dir_path}")
 
+        default_exts = {
+            ".pdf", ".docx", ".pptx", ".xlsx", ".html", ".htm",
+            ".epub", ".csv", ".json", ".md", ".txt", ".xml",
+            ".png", ".jpg", ".jpeg", ".webp", ".tiff",
+        }
         normalized_exts = (
             {ext.lower() if ext.startswith(".") else f".{ext.lower()}" for ext in extensions}
-            if extensions
-            else None
+            if extensions is not None
+            else default_exts
         )
 
         iterator = dir_path.rglob("*") if recursive else dir_path.iterdir()
         files = sorted(
             p
             for p in iterator
-            if p.is_file()
-            and (normalized_exts is None or p.suffix.lower() in normalized_exts)
+            if p.is_file() and p.suffix.lower() in normalized_exts
         )
 
         results: List[PaperPilotData] = []
         for file_path in files:
-            results.append(self.ingest_file(file_path, mode=mode, **options))
+            try:
+                results.append(self.ingest_file(file_path, mode=mode, **options))
+            except (ProcessingError, ValidationError) as exc:
+                self.logger.warning("Skipping '%s': %s", file_path, exc)
         return results
