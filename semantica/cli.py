@@ -4389,13 +4389,22 @@ def _provenance_manager(cli_ctx: CLIContext, *, create: bool = False) -> Any:
     already be a file.
     """
     from .provenance import ProvenanceManager, storage_path_from_env
+    from .provenance.storage import _is_postgres_dsn
 
     configured = cli_ctx.config.get("provenance.storage_path")
     storage_path = None if configured else storage_path_from_env()
     path = configured or storage_path
-    if path and not create and not Path(path).is_file():
+    if (
+        path
+        and not create
+        and not _is_postgres_dsn(str(path))
+        and not Path(path).is_file()
+    ):
+        import re
+
+        shown = re.sub(r"(://[^:@/]+):[^/]*@", r"\1:***@", str(path))
         raise click.ClickException(
-            f"Provenance database '{path}' does not exist. Check "
+            f"Provenance database '{shown}' does not exist. Check "
             "provenance.storage_path, SEMANTICA_PROVENANCE_DB or "
             "EXPLORER_PROVENANCE_DB."
         )
