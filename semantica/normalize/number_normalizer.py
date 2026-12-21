@@ -118,8 +118,11 @@ class NumberNormalizer:
                 f"Unsupported number input type: {type(number_input)}"
             )
 
-        # Remove formatting characters
-        cleaned = number_input.replace(",", "").replace(" ", "").strip()
+        # Remove formatting characters, preserving a decimal comma until it
+        # can be told apart from a thousands separator
+        cleaned = self._normalize_decimal_separators(
+            number_input.replace(" ", "").strip()
+        )
 
         # Remove currency symbols
         for symbol in self.currency_normalizer.currency_symbols:
@@ -161,6 +164,32 @@ class NumberNormalizer:
                 return int(cleaned)
         except ValueError:
             raise ValidationError(f"Unable to parse number: {number_input}")
+
+    @staticmethod
+    def _normalize_decimal_separators(number: str) -> str:
+        """Convert a decimal comma to a dot and drop thousands separators.
+
+        A comma after the last dot ("1.234,56") is a decimal separator and the
+        dots before it group thousands. Without a dot, a single comma that is
+        not followed by exactly three digits ("1,5") is a decimal separator;
+        otherwise commas group thousands ("1,234", "1,234,567").
+        """
+        last_comma = number.rfind(",")
+        if last_comma == -1:
+            return number
+        last_dot = number.rfind(".")
+        if last_comma > last_dot:
+            if last_dot != -1:
+                return number.replace(".", "").replace(",", ".")
+            if number.count(",") == 1:
+                left, right = number.split(",")
+                # Check grouping against the digits only, ignoring a trailing
+                # percentage sign, magnitude suffix, exponent, or currency symbol.
+                digits = re.sub(r"[eE][+-]?\d+$", "", right)
+                digits = re.sub(r"[^\d]+$", "", digits)
+                if not (len(digits) == 3 and digits.isdigit()):
+                    return f"{left}.{right}"
+        return number.replace(",", "")
 
     def normalize_quantity(self, quantity_input: str, **options) -> Dict[str, Any]:
         """
