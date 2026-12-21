@@ -97,3 +97,67 @@ def test_later_inline_part_does_not_replace_real_body():
     assert "Legal disclaimer" not in parsed.body.text
     assert "Primary HTML body" in parsed.body.html
     assert "Legal disclaimer" not in parsed.body.html
+
+
+def _message_with_forward_before_body():
+    """A mixed message whose first part is an attached email with its own file."""
+    forwarded = EmailMessage()
+    forwarded["Subject"] = "Old thread"
+    forwarded.set_content("Forwarded text.\n")
+    forwarded.add_alternative("<p>Forwarded HTML.</p>", subtype="html")
+    forwarded.add_attachment(b"%PDF", "application", "pdf", filename="inner.pdf")
+
+    msg = EmailMessage()
+    msg["From"] = "alice@example.com"
+    msg["Subject"] = "See attached"
+    msg.make_mixed()
+    msg.add_attachment(forwarded, filename="old.eml")
+    msg.add_attachment("My own text.\n", disposition="inline")
+    return msg
+
+
+def test_attached_message_is_an_attachment_not_the_body():
+    """An attached message keeps its bytes, and its text never becomes the body."""
+    raw = _message_with_forward_before_body().as_bytes()
+
+    body = EmailParser().parse_email(raw).body
+    assert body.text == "My own text.\n"
+    assert body.html is None
+    assert [a["filename"] for a in body.attachments] == ["old.eml", "inner.pdf"]
+    forwarded = body.attachments[0]
+    assert b"Forwarded text." in forwarded["data"]
+    assert forwarded["size"] == len(forwarded["data"])
+
+
+def test_unknown_disposition_is_an_attachment():
+    """RFC 2183: unrecognized disposition types are attachments."""
+    raw = (
+        _build_message_with_attachments()
+        .as_bytes()
+        .replace(
+            b"Content-Disposition: attachment", b"Content-Disposition: x-attachment"
+        )
+    )
+
+    body = EmailParser().parse_email(raw).body
+    assert [a["filename"] for a in body.attachments] == [
+        "q4_summary.txt",
+        "invoice.html",
+    ]
+
+
+def test_attached_message_in_text_input_keeps_non_ascii_content():
+    """parse_email() also takes a str, where as_bytes() can't encode the message."""
+    raw = (
+        "Subject: s\nMIME-Version: 1.0\n"
+        "Content-Type: multipart/mixed; boundary=B\n\n"
+        "--B\nContent-Type: text/plain\nContent-Disposition: inline (note)\n\nbody\n"
+        "--B\nContent-Type: message/rfc822\n"
+        "Content-Disposition: attachment; filename=old.eml\n\n"
+        "Subject: old\n\nh\u00e9llo\n--B--\n"
+    )
+
+    body = EmailParser().parse_email(raw).body
+    assert body.text == "body"
+    assert [a["filename"] for a in body.attachments] == ["old.eml"]
+    assert "h\u00e9llo" in body.attachments[0]["data"].decode("utf-8")

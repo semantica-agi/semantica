@@ -42,6 +42,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 
+from ..utils._mime import attachment_bytes, is_attachment, walk_parts
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
@@ -327,11 +328,11 @@ class EmailParser:
         body = {"text": "", "html": ""}
 
         if email_message.is_multipart():
-            for part in email_message.walk():
+            for part, attached in walk_parts(email_message):
                 content_type = part.get_content_type()
 
-                # Skip attachments
-                if part.get_content_disposition() == "attachment":
+                # Skip attachments, including the text of an attached message
+                if attached or is_attachment(part):
                     continue
 
                 # Extract text content; a later inline part must not replace it
@@ -789,7 +790,7 @@ class EmailIngestor:
 
         if email_message.is_multipart():
             for part in email_message.walk():
-                if part.get_content_disposition() == "attachment":
+                if is_attachment(part):
                     filename = part.get_filename()
                     if filename:
                         # Decode filename
@@ -800,7 +801,7 @@ class EmailIngestor:
                             )
 
                         # Get attachment data
-                        attachment_data = part.get_payload(decode=True)
+                        attachment_data = attachment_bytes(part)
                         content_type = part.get_content_type()
 
                         # Process attachment

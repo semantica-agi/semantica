@@ -63,3 +63,35 @@ def test_trailing_inline_part_does_not_replace_the_body():
     assert "Legal disclaimer" not in data.body_text
     assert "<b>Q4 numbers</b>" in data.body_html
     assert "Legal disclaimer" not in data.body_html
+
+
+def test_attached_message_is_an_attachment_not_the_body():
+    forwarded = _message()
+    forwarded.add_attachment(b"%PDF", "application", "pdf", filename="inner.pdf")
+    msg = EmailMessage()
+    msg["From"] = "alice@example.com"
+    msg["Subject"] = "See attached"
+    msg.make_mixed()
+    msg.add_attachment(forwarded, filename="old.eml")
+    msg.add_attachment("My own text.\n", disposition="inline")
+
+    data = _process(msg.as_bytes())
+    assert data.body_text == "My own text.\n"
+    assert data.body_html == ""
+    assert [a["filename"] for a in data.attachments] == ["old.eml", "inner.pdf"]
+    assert data.attachments[0]["size"] > 0
+
+
+def test_unknown_disposition_is_an_attachment_not_the_body():
+    msg = EmailMessage()
+    msg["From"] = "alice@example.com"
+    msg.make_mixed()
+    msg.add_attachment("a,b\n", filename="data.txt")
+    msg.add_attachment("My own text.\n", disposition="inline")
+    raw = msg.as_bytes().replace(
+        b"Content-Disposition: attachment", b"Content-Disposition: x-attachment"
+    )
+
+    data = _process(raw)
+    assert data.body_text == "My own text.\n"
+    assert [a["filename"] for a in data.attachments] == ["data.txt"]
