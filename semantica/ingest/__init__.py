@@ -98,6 +98,12 @@ Main Classes:
     - ParquetIngestor: Apache Parquet file and partitioned dataset processing
     - ArrowIngestor: Apache Arrow IPC and Feather file processing
     - XMLIngestor: XML file parsing, validation, and metadata extraction
+    - DuckDBIngestor: DuckDB database and query result processing
+    - ElasticIngestor: Elasticsearch index and document processing
+    - GDriveIngestor: Google Drive file and folder processing
+    - HuggingFaceIngestor: Hugging Face dataset processing
+    - MongoIngestor: MongoDB collection and document processing
+    - PandasIngestor: pandas DataFrame and tabular file processing
     - MethodRegistry: Registry for custom ingestion methods
     - IngestConfig: Configuration manager for ingest module
 
@@ -138,6 +144,12 @@ if TYPE_CHECKING:
         BigQueryData,
         BigQueryIngestor,
     )
+    from .dynamics365_ingestor import (
+        Dynamics365Connector,
+        Dynamics365Data,
+        Dynamics365Ingestor,
+    )
+    from .ohi_ingestor import OhiIngestor
     from .powerbi_ingestor import (
         PowerBIConnector,
         PowerBIData,
@@ -238,6 +250,8 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     # Ontology ingestion
     "OntologyIngestor": (".ontology_ingestor", "OntologyIngestor"),
     "OntologyData": (".ontology_ingestor", "OntologyData"),
+    # OHI catalog ingestion
+    "OhiIngestor": (".ohi_ingestor", "OhiIngestor"),
     # Snowflake ingestion
     "SnowflakeIngestor": (".snowflake_ingestor", "SnowflakeIngestor"),
     "SnowflakeData": (".snowflake_ingestor", "SnowflakeData"),
@@ -275,6 +289,10 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "TableauIngestor": (".tableau_ingestor", "TableauIngestor"),
     "TableauData": (".tableau_ingestor", "TableauData"),
     "TableauConnector": (".tableau_ingestor", "TableauConnector"),
+    # Dynamics 365 ingestion
+    "Dynamics365Ingestor": (".dynamics365_ingestor", "Dynamics365Ingestor"),
+    "Dynamics365Data": (".dynamics365_ingestor", "Dynamics365Data"),
+    "Dynamics365Connector": (".dynamics365_ingestor", "Dynamics365Connector"),
     # Redshift ingestion
     "RedshiftIngestor": (".redshift_ingestor", "RedshiftIngestor"),
     "RedshiftData": (".redshift_ingestor", "RedshiftData"),
@@ -295,6 +313,25 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "LookerIngestor": (".looker_ingestor", "LookerIngestor"),
     "LookerData": (".looker_ingestor", "LookerData"),
     "LookerConnector": (".looker_ingestor", "LookerConnector"),
+    # DuckDB ingestion
+    "DuckDBIngestor": (".duckdb_ingestor", "DuckDBIngestor"),
+    "DuckDBData": (".duckdb_ingestor", "DuckDBData"),
+    # Elasticsearch ingestion
+    "ElasticIngestor": (".elastic_ingestor", "ElasticIngestor"),
+    "ElasticData": (".elastic_ingestor", "ElasticData"),
+    # Google Drive ingestion
+    "GDriveIngestor": (".gdrive_ingestor", "GDriveIngestor"),
+    "GDriveData": (".gdrive_ingestor", "GDriveData"),
+    # Hugging Face dataset ingestion
+    "HuggingFaceIngestor": (".huggingface_ingestor", "HuggingFaceIngestor"),
+    "HFData": (".huggingface_ingestor", "HFData"),
+    # MongoDB ingestion
+    "MongoIngestor": (".mongo_ingestor", "MongoIngestor"),
+    "MongoData": (".mongo_ingestor", "MongoData"),
+    "MongoConnector": (".mongo_ingestor", "MongoConnector"),
+    # pandas DataFrame ingestion
+    "PandasIngestor": (".pandas_ingestor", "PandasIngestor"),
+    "PandasData": (".pandas_ingestor", "PandasData"),
 }
 
 _OPTIONAL_DEPENDENCY_MESSAGES = {
@@ -342,9 +379,17 @@ _OPTIONAL_DEPENDENCY_MESSAGES = {
         "Install it with: "
         'pip install \"semantica[ingest-airflow]\"'
     ),
+    ".ohi_ingestor": (
+        "OHI ingestion requires optional dependency 'ohi-sdk'. "
+        "Install it with: pip install 'semantica[ingest-ohi]'"
+    ),
     ".tableau_ingestor": (
         "Tableau ingestion requires optional dependency 'tableauserverclient'. "
         "Install it with: pip install 'semantica[ingest-tableau]'"
+    ),
+    ".dynamics365_ingestor": (
+        "Dynamics 365 ingestion requires optional dependency 'msal'. "
+        "Install it with: pip install 'semantica[ingest-dynamics365]'"
     ),
     ".redshift_ingestor": (
         "Redshift ingestion requires optional dependency 'redshift-connector'. "
@@ -404,6 +449,27 @@ def __getattr__(name: str) -> Any:
             if message:
                 raise ImportError(message)
 
+    if module_name == ".web_ingestor" and name in {
+        "WebIngestor",
+        "ContentExtractor",
+    }:
+        if getattr(module, "BeautifulSoup", None) is None:
+            message = _OPTIONAL_DEPENDENCY_MESSAGES.get(module_name)
+            if message:
+                raise ImportError(message)
+
+    if module_name == ".feed_ingestor" and name in {"FeedIngestor"}:
+        if getattr(module, "BeautifulSoup", None) is None:
+            message = _OPTIONAL_DEPENDENCY_MESSAGES.get(module_name)
+            if message:
+                raise ImportError(message)
+
+    if module_name == ".email_ingestor" and name in {"EmailIngestor"}:
+        if getattr(module, "BeautifulSoup", None) is None:
+            message = _OPTIONAL_DEPENDENCY_MESSAGES.get(module_name)
+            if message:
+                raise ImportError(message)
+
     if module_name == ".xml_ingestor" and name in {"XMLIngestor"}:
         if getattr(module, "etree", None) is None:
             message = _OPTIONAL_DEPENDENCY_MESSAGES.get(module_name)
@@ -436,6 +502,15 @@ def __getattr__(name: str) -> Any:
         "TableauConnector",
     }:
         if not getattr(module, "TABLEAU_AVAILABLE", True):
+            message = _OPTIONAL_DEPENDENCY_MESSAGES.get(module_name)
+            if message:
+                raise ImportError(message)
+
+    if module_name == ".dynamics365_ingestor" and name in {
+        "Dynamics365Ingestor",
+        "Dynamics365Connector",
+    }:
+        if not getattr(module, "DYNAMICS_AVAILABLE", True):
             message = _OPTIONAL_DEPENDENCY_MESSAGES.get(module_name)
             if message:
                 raise ImportError(message)
@@ -542,6 +617,8 @@ __all__ = [
     # Ontology ingestion
     "OntologyIngestor",
     "OntologyData",
+    # OHI catalog ingestion
+    "OhiIngestor",
     # Snowflake ingestion
     "SnowflakeIngestor",
     "SnowflakeData",
@@ -579,6 +656,10 @@ __all__ = [
     "TableauIngestor",
     "TableauData",
     "TableauConnector",
+    # Dynamics 365 ingestion
+    "Dynamics365Ingestor",
+    "Dynamics365Data",
+    "Dynamics365Connector",
     # Redshift ingestion
     "RedshiftIngestor",
     "RedshiftData",
@@ -599,6 +680,25 @@ __all__ = [
     "LookerIngestor",
     "LookerData",
     "LookerConnector",
+    # DuckDB ingestion
+    "DuckDBIngestor",
+    "DuckDBData",
+    # Elasticsearch ingestion
+    "ElasticIngestor",
+    "ElasticData",
+    # Google Drive ingestion
+    "GDriveIngestor",
+    "GDriveData",
+    # Hugging Face dataset ingestion
+    "HuggingFaceIngestor",
+    "HFData",
+    # MongoDB ingestion
+    "MongoIngestor",
+    "MongoData",
+    "MongoConnector",
+    # pandas DataFrame ingestion
+    "PandasIngestor",
+    "PandasData",
     # Registry and Methods
     "MethodRegistry",
     "method_registry",

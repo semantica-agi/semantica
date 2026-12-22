@@ -30,6 +30,7 @@ Author: Semantica Contributors
 License: MIT
 """
 
+import math
 import re
 from typing import Any, Dict, List, Optional, Union
 
@@ -181,8 +182,10 @@ class NumberNormalizer:
         Raises:
             ValidationError: If quantity format is invalid or parsing fails
         """
-        # Parse quantity and unit
-        pattern = r"([\d.,\s]+)\s*([a-zA-Z]+)"
+        # Parse quantity and unit. A leading + or - counts as a sign only
+        # when it is not joined to a preceding word or number and a digit
+        # follows it, so "-5 kg" stays negative but "10-20 kg" does not.
+        pattern = r"((?:(?<![\w.,])[+-](?=\.?\d))?[\d.,\s]+)\s*([a-zA-Z]+)"
         match = re.search(pattern, quantity_input)
 
         if match:
@@ -825,10 +828,17 @@ class ScientificNotationHandler:
             significant_digits: Number of significant digits to preserve
 
         Returns:
-            float: Normalized number with specified significant digits
+            float: Normalized number with specified significant digits.
+                Non-finite input (inf, -inf, nan) comes back unchanged, and a
+                result of zero is returned as 0.0 rather than -0.0.
         """
         if number == 0:
             return 0.0
+
+        # inf has no order of magnitude: abs(inf) stays inf in the loop below.
+        # nan keeps the behaviour it had before this guard.
+        if not math.isfinite(number):
+            return number
 
         # Calculate order of magnitude
         magnitude = abs(number)
@@ -843,4 +853,7 @@ class ScientificNotationHandler:
         # Round to significant digits
         rounded = round(magnitude, significant_digits - 1)
 
-        return rounded * (10**order)
+        result = math.copysign(rounded * (10**order), number)
+        # copysign turns a zero result into -0.0 for negative input, and that
+        # serialises as -0.0. The value is zero, so return the plain zero.
+        return 0.0 if result == 0 else result

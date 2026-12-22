@@ -1,3 +1,4 @@
+import math
 import unittest
 
 from semantica.normalize.number_normalizer import (
@@ -24,6 +25,25 @@ class TestNumberNormalizer(unittest.TestCase):
         result = self.normalizer.normalize_quantity("100 meters")
         self.assertEqual(result["value"], 100.0)
         self.assertEqual(result["unit"], "meter")
+
+    def test_normalize_quantity_keeps_sign(self):
+        result = self.normalizer.normalize_quantity("-5 kg")
+        self.assertEqual(result["value"], -5.0)
+        self.assertEqual(result["unit"], "kilogram")
+
+        result = self.normalizer.normalize_quantity("-40 celsius")
+        self.assertEqual(result["value"], -40.0)
+
+        result = self.normalizer.normalize_quantity("+3 meters")
+        self.assertEqual(result["value"], 3.0)
+
+    def test_normalize_quantity_hyphen_is_not_a_sign(self):
+        # A hyphen joined to a preceding number or word is not a minus sign.
+        # Range parsing is out of scope; only check the sign is not flipped.
+        for quantity in ("10-20 kg", "item-5 kg", "5 - 3 kg"):
+            with self.subTest(quantity=quantity):
+                result = self.normalizer.normalize_quantity(quantity)
+                self.assertGreater(result["value"], 0)
 
 
 class TestUnitConverter(unittest.TestCase):
@@ -139,6 +159,27 @@ class TestScientificNotationHandler(unittest.TestCase):
     def test_parse_scientific(self):
         self.assertEqual(self.handler.parse_scientific_notation("1.23e4"), 12300.0)
         self.assertEqual(self.handler.parse_scientific_notation("1.23E-2"), 0.0123)
+
+    def test_normalize_precision_keeps_sign(self):
+        self.assertEqual(self.handler.normalize_precision(1234.5, 2), 1200.0)
+        self.assertEqual(self.handler.normalize_precision(-1234.5, 2), -1200.0)
+        self.assertEqual(self.handler.normalize_precision(-0.000123, 2), -0.00012)
+
+    def test_normalize_precision_returns_non_finite_inputs(self):
+        self.assertEqual(
+            self.handler.normalize_precision(float("inf"), 2), float("inf")
+        )
+        self.assertEqual(
+            self.handler.normalize_precision(float("-inf"), 2), float("-inf")
+        )
+        self.assertTrue(
+            math.isnan(self.handler.normalize_precision(float("nan"), 2))
+        )
+
+    def test_normalize_precision_does_not_return_negative_zero(self):
+        # round(4.0, -1) is zero, and copysign(0.0, -4) is -0.0, which
+        # serialises as -0.0. The value is zero, so the sign is dropped.
+        self.assertEqual(repr(self.handler.normalize_precision(-4, 0)), "0.0")
 
 
 if __name__ == "__main__":

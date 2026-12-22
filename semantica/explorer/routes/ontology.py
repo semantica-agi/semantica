@@ -10,9 +10,8 @@ import socket
 import uuid
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urljoin, urlparse
-from typing_extensions import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -20,6 +19,7 @@ from pydantic import BaseModel, Field
 from ..session import GraphSession
 from ..dependencies import get_session
 from ..utils.rdf_parser import _safe_parse_rdf
+from ...ingest.ssrf import is_ip_blocked
 try:
     from rdflib.namespace import DCT, DC
 except ImportError:
@@ -1108,7 +1108,10 @@ def _validate_fetch_url(url: str) -> List[str]:
             ip = ipaddress.ip_address(sockaddr[0])
         except ValueError:
             continue
-        if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+        # Shared classifier with the ingest SSRF guard, so CGNAT and IPv6
+        # forms embedding a blocked IPv4 (mapped, 6to4, Teredo, NAT64) are
+        # rejected here too.
+        if is_ip_blocked(ip):
             raise HTTPException(
                 status_code=422,
                 detail="Fetching from private, loopback, or reserved network addresses is not allowed.",

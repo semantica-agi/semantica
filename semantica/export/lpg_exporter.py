@@ -20,6 +20,7 @@ Example Usage:
     >>> exporter.export_to_neo4j(kg, uri="bolt://localhost:7687", username="neo4j", password="password")
 """
 
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
@@ -27,6 +28,12 @@ from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.helpers import _require_mapping, ensure_directory, normalize_graph_payload
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from .endpoint_names import SOURCE_ENDPOINT_NAMES, TARGET_ENDPOINT_NAMES, is_unset_id
+
+# Labels, relationship types and property keys are written into the
+# generated script as bare identifiers when they match this; anything else
+# is backtick-quoted (see LPGExporter._quote_identifier).
+_PLAIN_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 class LPGExporter:
@@ -203,6 +210,7 @@ class LPGExporter:
 
         # Create indexes on common properties
         for entity_type in entity_types:
+            entity_type = self._quote_identifier(entity_type, "entity type")
             # Index on id property
             indexes.append(
                 f"CREATE INDEX IF NOT EXISTS FOR (n:{entity_type}) ON (n.id);"
@@ -233,16 +241,22 @@ class LPGExporter:
 
         lines = []
         for idx, node in enumerate(nodes):
-            node_id = node.get("id") or node.get("entity_id", f"node_{idx}")
+            node_id = next(
+                (
+                    node[key]
+                    for key in ("id", "entity_id")
+                    if not is_unset_id(node.get(key))
+                ),
+                f"node_{idx}",
+            )
             node_type = node.get("type") or node.get("entity_type", "Entity")
             label = node.get("label") or node.get("name") or node.get("text", "")
 
-            # Escape special characters
-            node_id_escaped = self._escape_cypher_string(str(node_id))
-            label_escaped = self._escape_cypher_string(str(label))
-
             # Build properties
-            properties = {"id": node_id_escaped, "name": label_escaped}
+            properties = {
+                "id": self._format_cypher_value(node_id),
+                "name": self._format_cypher_value(str(label)),
+            }
 
             # Add other properties
             for key, value in node.items():
@@ -259,10 +273,16 @@ class LPGExporter:
                         properties[key] = self._format_cypher_value(value)
 
             # Format properties
-            props_str = ", ".join([f"{k}: {v}" for k, v in properties.items()])
+            props_str = ", ".join(
+                [
+                    f"{self._quote_identifier(k, 'property key')}: {v}"
+                    for k, v in properties.items()
+                ]
+            )
 
             # Create node
-            lines.append(f"CREATE (n{idx}:{node_type} {{{props_str}}});")
+            node_label = self._quote_identifier(node_type, "entity type")
+            lines.append(f"CREATE (n{idx}:{node_label} {{{props_str}}});")
 
         return "\n".join(lines)
 
@@ -285,26 +305,40 @@ class LPGExporter:
 
         lines = []
         for idx, edge in enumerate(edges):
-            source_id = edge.get("source") or edge.get("source_id")
-            target_id = edge.get("target") or edge.get("target_id")
+            source_id = next(
+                (
+                    edge[key]
+                    for key in SOURCE_ENDPOINT_NAMES
+                    if not is_unset_id(edge.get(key))
+                ),
+                None,
+            )
+            target_id = next(
+                (
+                    edge[key]
+                    for key in TARGET_ENDPOINT_NAMES
+                    if not is_unset_id(edge.get(key))
+                ),
+                None,
+            )
             rel_type = edge.get("type") or edge.get("relationship_type", "RELATED_TO")
 
-            if not source_id or not target_id:
+            if source_id is None or target_id is None:
                 continue
 
             # Escape special characters
-            source_escaped = self._escape_cypher_string(str(source_id))
-            target_escaped = self._escape_cypher_string(str(target_id))
-            rel_type_escaped = rel_type.upper().replace(" ", "_")
+            source_escaped = self._format_cypher_value(source_id)
+            target_escaped = self._format_cypher_value(target_id)
+            rel_type_escaped = self._quote_identifier(
+                rel_type.upper().replace(" ", "_"), "relationship type"
+            )
 
             # Build properties
             properties = {}
             for key, value in edge.items():
                 if key not in [
-                    "source",
-                    "source_id",
-                    "target",
-                    "target_id",
+                    *SOURCE_ENDPOINT_NAMES,
+                    *TARGET_ENDPOINT_NAMES,
                     "type",
                     "relationship_type",
                 ]:
@@ -313,22 +347,52 @@ class LPGExporter:
 
             # Format properties
             if properties:
-                props_str = ", ".join([f"{k}: {v}" for k, v in properties.items()])
+                props_str = ", ".join(
+                    [
+                        f"{self._quote_identifier(k, 'property key')}: {v}"
+                        for k, v in properties.items()
+                    ]
+                )
                 props_str = f" {{{props_str}}}"
             else:
                 props_str = ""
 
             # Create relationship
             lines.append(
-                f"MATCH (a {{id: '{source_escaped}'}}), (b {{id: '{target_escaped}'}}) "
+                f"MATCH (a {{id: {source_escaped}}}), (b {{id: {target_escaped}}}) "
                 f"CREATE (a)-[r:{rel_type_escaped}{props_str}]->(b);"
             )
 
         return "\n".join(lines)
 
+    @staticmethod
+    def _quote_identifier(name: Any, kind: str = "identifier") -> str:
+        """Render a label, relationship type or property key for Cypher.
+
+        Plain identifiers are returned unchanged. Anything else is wrapped in
+        backticks with embedded backticks doubled, so it can't terminate the
+        identifier. Backslashes and control characters are rejected outright,
+        since some Cypher parsers process unicode escapes inside quoted
+        identifiers.
+
+        Raises:
+            ValidationError: If the name is empty or contains a backslash or
+                a control character.
+        """
+        name = str(name)
+        if _PLAIN_IDENTIFIER_RE.fullmatch(name):
+            return name
+        if (
+            not name
+            or "\\" in name
+            or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in name)
+        ):
+            raise ValidationError(f"Invalid {kind} for Cypher export: {name!r}")
+        return "`" + name.replace("`", "``") + "`"
+
     def _escape_cypher_string(self, value: str) -> str:
         """Escape special characters in Cypher strings."""
-        return value.replace("'", "\\'").replace("\\", "\\\\")
+        return value.replace("\\", "\\\\").replace("'", "\\'")
 
     def _format_cypher_value(self, value: Any) -> str:
         """Format a value for Cypher query."""

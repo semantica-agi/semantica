@@ -376,7 +376,6 @@ class CommunityDetector:
         for comm_id in node_communities.values():
             community_sizes[comm_id] += 1
 
-        # Calculate modularity (simplified)
         modularity = self._calculate_modularity(adjacency, node_communities)
 
         # Calculate statistics
@@ -478,9 +477,11 @@ class CommunityDetector:
             graph: Input graph for community detection
             algorithm: Community detection algorithm to use. Supported values
                       are "louvain", "leiden", "overlapping" and
-                      "label_propagation".
-            method: Alias for ``algorithm``. A value that is not supported is
-                      ignored, which leaves ``algorithm`` in effect.
+                      "label_propagation". Names are case-insensitive and
+                      tolerate "-", "_" and spaces as separators.
+            method: Alias for ``algorithm``, matched the same way. A value
+                      that is not recognized logs a warning and falls back
+                      to the ``algorithm`` argument.
             **options: Additional detection options (passed to algorithm-specific method)
 
         Returns:
@@ -498,6 +499,9 @@ class CommunityDetector:
             "label_propagation": self.detect_communities_label_propagation,
         }
 
+        # Canonical lookup for casing/separators (e.g. 'labelpropagation')
+        canonical_map = {k.replace("_", ""): k for k in handlers}
+
         # The names are looked up in a dict, so a non-string would either be
         # ignored or fail as "unhashable type"; name the real problem instead.
         if method is not None and not isinstance(method, str):
@@ -511,13 +515,36 @@ class CommunityDetector:
 
         # 'method' is an alias for 'algorithm'
         if method is not None:
-            algorithm = method if method in handlers else algorithm
+            clean_m = method.strip().lower().replace("-", "_").replace(" ", "")
+            if clean_m in handlers:
+                algorithm = clean_m
+            elif clean_m.replace("_", "") in canonical_map:
+                algorithm = canonical_map[clean_m.replace("_", "")]
+            else:
+                self.logger.warning(
+                    f"Unrecognized community detection method '{method}'. "
+                    f"Falling back to active algorithm '{algorithm}'."
+                )
 
-        self.logger.info(f"Detecting communities using {algorithm} algorithm")
+        # Normalize algorithm parameter for casing/separator tolerance
+        clean_algo = (
+            algorithm.strip().lower().replace("-", "_").replace(" ", "")
+            if isinstance(algorithm, str)
+            else algorithm
+        )
+        if clean_algo in handlers:
+            handler = handlers[clean_algo]
+        elif (
+            isinstance(clean_algo, str) and clean_algo.replace("_", "") in canonical_map
+        ):
+            handler = handlers[canonical_map[clean_algo.replace("_", "")]]
+        else:
+            handler = handlers.get(algorithm)
 
-        handler = handlers.get(algorithm)
         if handler is None:
             raise ValueError(f"Unsupported algorithm: {algorithm}")
+
+        self.logger.info(f"Detecting communities using {algorithm} algorithm")
 
         return handler(graph, **options)
 
@@ -630,30 +657,40 @@ class CommunityDetector:
     def _calculate_modularity(
         self, adjacency: Dict[str, List[str]], node_communities: Dict[str, int]
     ) -> float:
-        """Calculate modularity."""
-        # Simplified modularity calculation
-        total_edges = sum(len(neighbors) for neighbors in adjacency.values()) // 2
+        """Newman modularity for an undirected graph.
 
-        if total_edges == 0:
+        One community over the whole graph scores 0. The penalty for the
+        random null model is applied to every node in a community, including
+        nodes that do not share an edge.
+
+        The adjacency list stores a self loop once, while the modularity
+        formula counts it as two stubs on the same node. Counting it once
+        understates both the degree and the internal edges, which moves the
+        score away from the reference value.
+        """
+        twice_edges = 0
+        internal_stubs: Dict[Any, int] = defaultdict(int)
+        degree_sum: Dict[Any, int] = defaultdict(int)
+        for node, neighbors in adjacency.items():
+            community = node_communities.get(node)
+            for neighbor in neighbors:
+                stubs = 2 if neighbor == node else 1
+                twice_edges += stubs
+                degree_sum[community] += stubs
+                if node_communities.get(neighbor) == community:
+                    internal_stubs[community] += stubs
+
+        if twice_edges == 0:
             return 0.0
 
         modularity = 0.0
-        nodes = list(adjacency.keys())
-
-        for node in nodes:
-            node_comm = node_communities.get(node)
-            degree = len(adjacency.get(node, []))
-
-            for neighbor in adjacency.get(node, []):
-                neighbor_comm = node_communities.get(neighbor)
-
-                if node_comm == neighbor_comm:
-                    # Same community
-                    modularity += 1.0 - (degree * len(adjacency.get(neighbor, []))) / (
-                        2 * total_edges
-                    )
-
-        return modularity / (2 * total_edges) if total_edges > 0 else 0.0
+        for community, total_degree in degree_sum.items():
+            # Each undirected edge inside the community is listed twice.
+            internal_edges = internal_stubs[community] / 2.0
+            edge_fraction = internal_edges / (twice_edges / 2.0)
+            degree_fraction = total_degree / twice_edges
+            modularity += edge_fraction - degree_fraction ** 2
+        return modularity
 
     def detect_communities_label_propagation(
         self,
@@ -693,6 +730,13 @@ class CommunityDetector:
             ValueError: If graph is empty or parameters are invalid
             RuntimeError: If community detection fails
         """
+        if (
+            isinstance(chunk_size, bool)
+            or not isinstance(chunk_size, int)
+            or chunk_size < 1
+        ):
+            raise ValueError("chunk_size must be an integer at least 1")
+
         try:
             self.logger.info("Detecting communities using Label Propagation algorithm")
 
@@ -917,12 +961,11 @@ class CommunityDetector:
             if hasattr(graph, "neighbors") or hasattr(graph, "get_neighbors")
             else build_adjacency(graph)
         )
-        # Its edge types are read once too, so the filter below costs O(E)
-        # rather than one edge-list scan per neighbour.
+        # The edge types of a graph dictionary or a ContextGraph are read once
+        # too, so the filter below costs O(E) rather than one edge-list scan
+        # per neighbour.
         edge_types = (
-            build_edge_type_index(graph)
-            if relationship_types is not None and isinstance(graph, dict)
-            else None
+            build_edge_type_index(graph) if relationship_types is not None else None
         )
 
         for node in rows:

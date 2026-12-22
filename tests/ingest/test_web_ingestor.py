@@ -43,7 +43,9 @@ def test_sitemap_index_recursion() -> None:
     </urlset>
     """
 
-    with patch("requests.get") as mock_get:
+    with patch(
+        "semantica.ingest.web_ingestor.request_with_ssrf_guard"
+    ) as mock_get:
         mock_get.side_effect = [
             MagicMock(status_code=200, content=index_xml.encode()),
             MagicMock(status_code=200, content=child_xml.encode()),
@@ -60,7 +62,7 @@ def test_sitemap_fallback_parsing() -> None:
     xml = "<urlset><url><loc>http://a.com</loc></url></urlset>"
 
     with patch(
-        "requests.get",
+        "semantica.ingest.web_ingestor.request_with_ssrf_guard",
         return_value=MagicMock(
             status_code=200,
             content=xml.encode(),
@@ -77,16 +79,19 @@ def test_sitemap_invalid_xml() -> None:
     crawler = SitemapCrawler()
 
     with patch(
-        "requests.get",
+        "semantica.ingest.web_ingestor.request_with_ssrf_guard",
         return_value=MagicMock(status_code=200, content=b"NOT XML"),
-    ):
+    ) as mock_request:
         with pytest.raises(ProcessingError):
             crawler.parse_sitemap("http://s.xml")
+
+    mock_request.assert_called_once()
 
 
 # --- Content Extraction Tests ---
 def test_extract_links_schemes() -> None:
     """Ensure we ignore mailto and javascript links."""
+    pytest.importorskip("bs4")  # HTML parsing needs the optional documents extra
 
     extractor = ContentExtractor()
     html = """
@@ -103,6 +108,7 @@ def test_extract_links_schemes() -> None:
 
 def test_extract_metadata_empty() -> None:
     """Test extraction with missing meta tags."""
+    pytest.importorskip("bs4")  # HTML parsing needs the optional documents extra
 
     extractor = ContentExtractor()
     html = "<html><body>No Head</body></html>"
@@ -113,9 +119,10 @@ def test_extract_metadata_empty() -> None:
 
 
 # --- WebIngestor Tests ---
-@patch("requests.Session.get")
+@patch("semantica.ingest.web_ingestor.request_with_ssrf_guard")
 def test_ingest_url_happy(mock_get: MagicMock, sample_html: str) -> None:
     """Test successful URL ingestion."""
+    pytest.importorskip("bs4")  # HTML parsing needs the optional documents extra
 
     mock_get.return_value = MagicMock(status_code=200, text=sample_html)
     ingestor = WebIngestor(respect_robots=False)
@@ -124,17 +131,23 @@ def test_ingest_url_happy(mock_get: MagicMock, sample_html: str) -> None:
     assert res.title == "T"
 
 
-@patch("semantica.ingest.web_ingestor.RobotFileParser")
-def test_robots_blocking(mock_parser_cls: MagicMock) -> None:
+@patch("semantica.ingest.web_ingestor.request_with_ssrf_guard")
+def test_robots_blocking(mock_get: MagicMock) -> None:
     """Test that we actually block if robots says no."""
 
-    mock_inst = mock_parser_cls.return_value
-    mock_inst.can_fetch.return_value = False
+    mock_get.return_value = MagicMock(
+        status_code=200, content=b"User-agent: *\nDisallow: /private\n"
+    )
 
-    ingestor = WebIngestor(respect_robots=True)
+    ingestor = WebIngestor(respect_robots=True, delay=0)
 
-    with pytest.raises(ProcessingError):
+    with pytest.raises(ProcessingError, match="robots"):
         ingestor.ingest_url("http://site.com/private")
+
+    # robots.txt was fetched through the SSRF guard; the page never was.
+    mock_get.assert_called_once()
+    assert mock_get.call_args.args[1] == "http://site.com/robots.txt"
+    assert mock_get.call_args.kwargs["allow_private_ips"] is False
 
 
 def test_crawl_domain_visited_logic() -> None:
@@ -207,6 +220,7 @@ def test_url_filters() -> None:
 
 def test_extract_text_cleaning() -> None:
     """Test stripping scripts and styles from text."""
+    pytest.importorskip("bs4")  # HTML parsing needs the optional documents extra
 
     extractor = ContentExtractor()
     html = """
@@ -228,7 +242,10 @@ def test_extract_text_cleaning() -> None:
 def test_robots_checker_cache() -> None:
     """Test that robots.txt is cached per domain."""
 
-    with patch("semantica.ingest.web_ingestor.RobotFileParser") as mock_parser:
+    with patch("semantica.ingest.web_ingestor.RobotFileParser") as mock_parser, patch(
+        "semantica.ingest.web_ingestor.request_with_ssrf_guard",
+        return_value=MagicMock(status_code=200, content=b""),
+    ) as mock_get:
         mock_parser.return_value.can_fetch.return_value = True
         checker = RobotsChecker()
 
@@ -238,8 +255,9 @@ def test_robots_checker_cache() -> None:
         # Second call: Should use cache (no new parser)
         checker.can_fetch("http://example.com/b")
 
-        # Verify parser was initialized only once
+        # Verify parser was initialized and robots.txt fetched only once
         assert mock_parser.call_count == 1
+        assert mock_get.call_count == 1
 
 
 def test_web_ingestor_crawl_sitemap_integration() -> None:
@@ -266,6 +284,7 @@ def test_web_ingestor_crawl_sitemap_integration() -> None:
 
 def test_metadata_priority() -> None:
     """Test that OpenGraph tags take precedence over standard meta tags."""
+    pytest.importorskip("bs4")  # HTML parsing needs the optional documents extra
 
     extractor = ContentExtractor()
     html = """
@@ -393,6 +412,7 @@ def test_crawl_domain_max_pages() -> None:
 
 def test_metadata_opengraph_priority() -> None:
     """Test that OpenGraph tags are captured correctly."""
+    pytest.importorskip("bs4")  # HTML parsing needs the optional documents extra
     extractor = ContentExtractor()
     # HTML with both standard meta and OG tags
     html = """

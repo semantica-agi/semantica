@@ -197,8 +197,10 @@ pip install -e . --group dev
 pre-commit install
 ```
 
-Semantica supports Python **3.10–3.13** (`requires-python = ">=3.10,<3.14"`).
-CI runs on 3.11 and the Install Matrix covers the whole range.
+Semantica supports Python **3.11.5–3.13** (`requires-python = ">=3.11.5,<3.14"`). Python 3.10
+support ended in 0.8.0; see the CHANGELOG.
+CI asks for the 3.11 line, which setup-python resolves to its latest patch; the Install
+Matrix pins 3.11.5 next to the bare 3.11–3.13 lines.
 
 #### Reproducible environment with uv (recommended)
 
@@ -206,10 +208,10 @@ The repository commits a `uv.lock`, so `uv` can build the exact same
 environment for every contributor:
 
 ```bash
-pip install uv==0.12.1        # same version CI uses
+pip install uv==0.13.7        # same version CI uses (.github/requirements/uv-tool.txt)
 uv sync                       # creates .venv from uv.lock, including the `dev` group
 uv sync --extra explorer      # add whichever extras you are working on
-uv sync --python 3.11         # match CI's interpreter (any of 3.10-3.13 works)
+uv sync --python 3.11.5       # 3.11.0-3.11.4 cannot resolve soupsieve 4.x
 uv run pytest tests/
 ```
 
@@ -244,7 +246,7 @@ Regenerate it after changing `pyproject.toml` dependencies:
 
 ```bash
 pip install uv==0.12.1
-uv pip compile pyproject.toml --python-version 3.11 --python-platform linux --extra all --group dev --generate-hashes -o requirements-ci.txt
+uv pip compile pyproject.toml --python-version 3.11.5 --python-platform linux --extra all --group dev --generate-hashes -o requirements-ci.txt
 ```
 
 The `all` extra is the repo's cross-platform dependency set (GPU extras like
@@ -266,7 +268,7 @@ version: a minimal bump tends to land just inside the range of the next
 advisory. Regenerate with `--upgrade-package <name>` so other pins stay put.
 
 Build-system pins: `[build-system].requires` is pinned to exact versions
-(`setuptools==84.0.0`, `wheel==0.48.0`) and release builds run
+(`setuptools==84.2.1`, `wheel==0.48.0`) and release builds run
 `python -m build --no-isolation` against the lockfile — no unpinned
 build-time isolation anywhere.
 
@@ -319,6 +321,12 @@ We use automated tools:
 
 **Run all:** `black semantica/ tests/ && isort semantica/ tests/ && flake8 semantica/ tests/ && mypy semantica/`
 
+### Outbound network requests
+
+Any code that fetches a URL a user, document, crawled page or API response can influence must use `semantica.ingest.ssrf.request_with_ssrf_guard`. Never call `requests.get`, `urlopen`, `RobotFileParser.read` or `Graph.parse(location=...)` on such URLs directly. The guard validates every resolved IP, pins the connection to it, and re-checks each redirect. Untrusted RDF and SPARQL must also go through `semantica.utils.rdf_safety` before reaching rdflib, which otherwise fetches JSON-LD `@context` URLs and SPARQL `SERVICE` endpoints itself.
+
+`tests/test_outbound_fetch_policy.py` enforces the first rule. If it fails on your change, switch to the guard. Add the file to its `ALLOWED` list only when the endpoint is operator-configured (a database server, a fixed vendor API), and say why.
+
 ---
 
 ## 🧪 Testing
@@ -330,6 +338,12 @@ pytest tests/test_file.py      # Specific file
 ```
 
 **Coverage goal:** 80% minimum, 90%+ for critical modules
+
+### Known failures list
+
+`.github/full-suite-known-failures.txt` lists tests that already fail on an unmodified checkout. CI runs them under `xfail` instead of skipping them, and the marker is strict in CI. If your change makes a listed test pass, CI reports `XPASS(strict)` and fails. Delete that test's line from the file in the same PR.
+
+Don't add a line to hide a failure your change introduces. Fix the test or the code instead.
 
 ---
 

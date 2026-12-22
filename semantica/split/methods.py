@@ -766,7 +766,10 @@ def split_llm(
         return split_recursive(text, chunk_size=chunk_size, **kwargs)
 
     try:
-        llm_provider = create_provider(provider, model=model or "gpt-3.5-turbo")
+        # Without a model, let the provider use its own default rather than
+        # sending an OpenAI model name to Groq, Anthropic, etc.
+        provider_kwargs = {"model": model} if model else {}
+        llm_provider = create_provider(provider, **provider_kwargs)
 
         # First, split roughly by size
         rough_chunks = split_recursive(text, chunk_size=chunk_size, chunk_overlap=0)
@@ -1620,9 +1623,13 @@ def split_sliding_window(
     Args:
         text: Input text
         chunk_size: Chunk size in characters
-        overlap: Overlap size in characters
-        stride: Stride size (default: chunk_size - overlap)
-        preserve_boundaries: Whether to preserve word/sentence boundaries
+        overlap: Character overlap, or the maximum character budget for complete
+            trailing sentences when preserve_boundaries is True
+        stride: Character-window step (default: chunk_size - overlap). Applies
+            to fixed windows and long-sentence fallback, not sentence grouping.
+            Long-sentence fallback caps the step at chunk_size to avoid gaps.
+        preserve_boundaries: Group complete sentences and repeat only whole
+            trailing sentences that fit both the overlap budget and chunk_size
         **kwargs: Additional options
 
     Returns:

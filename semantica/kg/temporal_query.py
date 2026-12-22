@@ -198,8 +198,12 @@ class TemporalGraphQuery:
         for relationship in graph.get("relationships", []):
             if not self._relationship_active_at_time(relationship, query_time, time_axis=time_axis):
                 continue
-            source = self._entity_id({"id": relationship.get("source")})
-            target = self._entity_id({"id": relationship.get("target")})
+            source = self._entity_id(
+                {"id": relationship.get("source") or relationship.get("source_id")}
+            )
+            target = self._entity_id(
+                {"id": relationship.get("target") or relationship.get("target_id")}
+            )
             if source not in entity_index or target not in entity_index:
                 continue
             relationships.append(copy.deepcopy(relationship))
@@ -815,6 +819,17 @@ class TemporalGraphQuery:
 
     def _entity_id(self, entity: Dict[str, Any]) -> str:
         return str(entity.get("id", entity.get("name", "")))
+
+    def _relationship_key(self, relationship: Dict[str, Any]) -> str:
+        """Key for a relationship without an ``id``: ``source|type|target``.
+
+        Same key as ``TemporalVersionManager._relationship_key``; the validators
+        on this class call it for relationships that carry no ``id``.
+        """
+        source = relationship.get("source", "")
+        target = relationship.get("target", "")
+        rel_type = relationship.get("type", relationship.get("relationship", ""))
+        return f"{source}|{rel_type}|{target}"
 
     def _entity_active_at_time(self, entity: Dict[str, Any], query_time: datetime, *, time_axis: str) -> bool:
         relationship_like = {

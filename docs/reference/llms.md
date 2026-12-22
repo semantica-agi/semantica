@@ -6,7 +6,8 @@ icon: "microchip"
 
 **`semantica.llms`** provides a consistent generation API across major LLM providers and a separate typed-decision API for TypeSafe Jev:
 
-- Generative providers are drop-in replacements for the `llm_provider=` parameter in extractors, reasoners, and agents
+- Generative providers are interchangeable wherever a provider instance is taken: the `llm_provider=` argument of `AgentContext.query_with_reasoning()`, `ContextRetriever.query_with_reasoning()` and `TemporalQueryRewriter`
+- Extractors take no instance: they build the provider themselves from `provider=`, `llm_model=` and `api_key=`
 - `LiteLLM` routes to 100+ providers with a single class and model-string prefixes
 - `HuggingFaceLLM` runs fully on-premise: no API key, no network calls
 - Structured output via `generate_typed()` for schema-validated extraction
@@ -253,10 +254,10 @@ llm = Groq(api_key=os.getenv("GROQ_API_KEY"), model="llama-3.1-8b-instant")
 
 ## TypeSafe Jev
 
-`Jev` and `AsyncJev` wrap the official `typesafe-sdk` System One client. They are decision-only providers: neither class implements `generate()`, `generate_structured()`, or `generate_typed()`, and neither can be passed as the `llm_provider=` argument to a generative extractor or reasoner.
+`Jev` and `AsyncJev` wrap the official `typesafe-sdk` System One client. They are decision-only providers: neither class implements `generate()`, `generate_structured()`, or `generate_typed()`, and neither can stand in for a generative provider: not as the `llm_provider=` argument of a reasoning query, and not as `provider=` in an extractor.
 
 <Warning>
-  Jev is experimental and early-access. The `llm-typesafe` extra currently supports the reviewed TypeSafe SDK 0.7 API on Python 3.10 or newer. Semantica's base installation remains compatible with Python 3.9 because the SDK is optional and guarded.
+  Jev is experimental and early-access. The `llm-typesafe` extra currently supports the reviewed TypeSafe SDK 0.7 API. Like Semantica itself, it requires Python 3.11.5 or newer; the SDK is optional and guarded, so the base installation does not need it.
 </Warning>
 
 <Warning>
@@ -380,7 +381,7 @@ import os
 from semantica.llms import OpenAI
 
 llm = OpenAI(
-    model="gpt-4o",                     # recommended; implementation default: gpt-3.5-turbo
+    model="gpt-4o",                     # recommended; implementation default: gpt-4o-mini
     api_key=os.getenv("OPENAI_API_KEY"),
     temperature=0.0,
 )
@@ -397,7 +398,7 @@ from semantica.llms import LiteLLM
 llm = LiteLLM(model="anthropic/claude-opus-4-7",         api_key=os.getenv("ANTHROPIC_API_KEY"))
 
 # Google Gemini
-llm = LiteLLM(model="gemini/gemini-1.5-pro",             api_key=os.getenv("GOOGLE_API_KEY"))
+llm = LiteLLM(model="gemini/gemini-3.8-flash",           api_key=os.getenv("GOOGLE_API_KEY"))
 
 # Ollama (local: no API key)
 llm = LiteLLM(model="ollama/llama3.2:3b",                api_base="http://localhost:11434")
@@ -453,7 +454,7 @@ from semantica.llms import LiteLLM
 # Pattern: LiteLLM(model="<provider>/<model-name>")
 providers = {
     "Anthropic":  LiteLLM(model="anthropic/claude-opus-4-7",       api_key=os.getenv("ANTHROPIC_API_KEY")),
-    "Gemini":     LiteLLM(model="gemini/gemini-1.5-pro",            api_key=os.getenv("GOOGLE_API_KEY")),
+    "Gemini":     LiteLLM(model="gemini/gemini-3.8-flash",          api_key=os.getenv("GOOGLE_API_KEY")),
     "Ollama":     LiteLLM(model="ollama/llama3.2:3b",               api_base="http://localhost:11434"),
     "DeepSeek":   LiteLLM(model="deepseek/deepseek-chat",           api_key=os.getenv("DEEPSEEK_API_KEY")),
     "Azure":      LiteLLM(model="azure/gpt-4o",                     api_key=os.getenv("AZURE_API_KEY")),
@@ -489,21 +490,47 @@ llm = OpenAI(
   `base_url` is validated at construction time. Non-HTTP(S) schemes raise `ValueError` to prevent SSRF attacks (fixed in v0.5.0).
 </Note>
 
+Gateways that need endpoint-specific JSON fields can send them with `extra_body`. It applies to `generate()`, `generate_structured()` and `generate_typed()`, and it can be set on the provider or per call (the call-level value wins):
+
+```python
+llm = OpenAI(
+    model="qwen2.5-72b",
+    base_url="https://my-internal-gateway.company.com/v1",
+    extra_body={"custom_option": {"enabled": True}},
+)
+
+answer = llm.generate("Summarise the filing.", extra_body={"trace": "extraction"})
+```
+
+Requests stay non-streaming (`stream=False`), so a `stream` key in `extra_body` is ignored. The dictionary is copied before it is sent, leaving the object you passed in unchanged. Extractors accept the same option and include it in the extraction cache key, so different extension settings do not share a cached result.
+
 ## Using Generative Providers in Extractors
 
-Extractors accept generative providers as `llm_provider=`. Jev is not accepted here because it returns decisions rather than generated text:
+Extractors do not take a provider instance. They build one themselves from keyword configuration: `provider` names the backend (default `"openai"`), `llm_model` picks the model, and `api_key` is read from the matching `<PROVIDER>_API_KEY` variable when it is omitted. `llm_provider=` is not read here: it travels through `**config` into the provider factory and is kept in the constructed provider's `config` mapping, which nothing consults — the instance never serves as the extractor's provider, so the extractor runs against the backend named by `provider=` (the `"openai"` default when it is omitted). Jev is not usable here either, because it returns decisions rather than generated text:
 
 ```python
 import os
-from semantica.semantic_extract import NERExtractor, RelationExtractor, TripletExtractor
-from semantica.llms import Groq
+from semantica.semantic_extract import (
+    NERExtractor,
+    RelationExtractor,
+    TripletExtractor,
+)
 
-llm = Groq(model="llama-3.3-70b-versatile", api_key=os.getenv("GROQ_API_KEY"))
+llm_config = {
+    "method": "llm",
+    "provider": "groq",
+    "api_key": os.environ["GROQ_API_KEY"],
+    "llm_model": "llama-3.3-70b-versatile",
+}
 
-ner  = NERExtractor(method="llm",      llm_provider=llm, max_retries=3)
-rel  = RelationExtractor(method="llm", llm_provider=llm)
-trip = TripletExtractor(method="llm",  llm_provider=llm)
+ner  = NERExtractor(**llm_config, max_retries=3)
+rel  = RelationExtractor(**llm_config)
+trip = TripletExtractor(**llm_config)
 ```
+
+<Note>
+  Use `llm_model`, not `model`. Both names configure an extractor's own LLM call (`llm_model` wins), but `TripletExtractor` strips `model` out of the configuration it shares with the entity and relation extractors it builds internally, because there that keyword is the spaCy/HuggingFace model name. So `model` alone reaches the triplet stage only, and the two internal stages are built with no LLM model at all: they are constructed with an explicit `model=None`, which overrides the provider's own default. `llm_model` configures all three.
+</Note>
 
 ## Provider Comparison
 
@@ -533,7 +560,7 @@ Documentation examples may showcase stronger models for better developer experie
 | Provider | Default Model | Notes |
 | :---------- | :--------------- | :------- |
 | `Groq` | `llama-3.1-8b-instant` | Implementation default; examples use `llama-3.3-70b-versatile` for showcase |
-| `OpenAI` | `gpt-3.5-turbo` | Implementation default; examples use `gpt-4o` for showcase |
+| `OpenAI` | `gpt-4o-mini` | Implementation default; examples use `gpt-4o` for showcase |
 | `HuggingFaceLLM` | `gpt2` | Lightweight, widely compatible |
 | `Jev` / `AsyncJev` | `jev-latest` | Early-access alias; pass a concrete model in production when reproducibility requires it |
 
@@ -551,10 +578,14 @@ These are the models used when you construct a provider without specifying `mode
 ```python
 import os
 from semantica.semantic_extract import NERExtractor
-from semantica.llms import Groq
 
-llm = Groq(model="llama-3.3-70b-versatile", api_key=os.getenv("GROQ_API_KEY"))
-ner = NERExtractor(method="llm", llm_provider=llm, max_retries=3)
+ner = NERExtractor(
+    method="llm",
+    provider="groq",
+    api_key=os.environ["GROQ_API_KEY"],
+    llm_model="llama-3.3-70b-versatile",
+    max_retries=3,
+)
 
 # Process multiple texts with automatic retries
 texts = ["Document 1 text...", "Document 2 text...", "Document 3 text..."]
@@ -580,19 +611,15 @@ for text in texts:
 
 ```python
 import os
-from semantica.llms import Groq
 from semantica.semantic_extract import NERExtractor
-
-llm = Groq(
-    model="llama-3.3-70b-versatile",
-    api_key=os.getenv("GROQ_API_KEY")
-)
 
 # Automatic retries for rate limits and transient errors
 extractor = NERExtractor(
     method="llm",
-    llm_provider=llm,
-    max_retries=3      # Retry failed requests automatically
+    provider="groq",
+    api_key=os.environ["GROQ_API_KEY"],
+    llm_model="llama-3.3-70b-versatile",
+    max_retries=3,     # Retry failed requests automatically
 )
 ```
 

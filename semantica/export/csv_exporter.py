@@ -32,6 +32,20 @@ from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.helpers import ensure_directory
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from .endpoint_names import SOURCE_ENDPOINT_NAMES, TARGET_ENDPOINT_NAMES
+
+
+def _first_endpoint(record: Dict[str, Any], names: Any) -> Any:
+    """First endpoint value under ``names`` that is set, or ``""``.
+
+    ``None`` and ``""`` count as unset, so an empty ``source_id`` defers to
+    ``source`` and then to the backend spellings. ``0`` is a real id.
+    """
+    for name in names:
+        value = record.get(name)
+        if value is not None and value != "":
+            return value
+    return ""
 
 
 class CSVExporter:
@@ -270,6 +284,13 @@ class CSVExporter:
                 self.logger.warning(f"Entity {i} is not a dictionary, skipping")
                 continue
 
+            # A decision's confidence is commonly nested under "properties"
+            # rather than at the top level (#1796).
+            confidence = entity.get("confidence")
+            if confidence is None:
+                props = entity.get("properties")
+                confidence = props.get("confidence", "") if isinstance(props, dict) else ""
+
             normalized = {
                 "id": entity.get("id") or entity.get("entity_id", ""),
                 "text": (
@@ -279,7 +300,7 @@ class CSVExporter:
                     or ""
                 ),
                 "type": entity.get("type") or entity.get("entity_type", ""),
-                "confidence": entity.get("confidence", ""),
+                "confidence": confidence,
                 "start": entity.get("start") or entity.get("start_offset", ""),
                 "end": entity.get("end") or entity.get("end_offset", ""),
             }
@@ -315,7 +336,10 @@ class CSVExporter:
 
         This method normalizes relationship data to a consistent format and exports
         to CSV. Handles various relationship field name variations and serializes
-        metadata as JSON strings.
+        metadata as JSON strings. The ends of a relationship are read from
+        ``source_id``/``source`` and ``target_id``/``target``, or from the names
+        graph backends use, ``start_node_id``/``end_node_id`` and
+        ``start_id``/``end_id`` (see ``endpoint_names``).
 
         Normalized Fields:
             - id: Relationship identifier
@@ -354,12 +378,19 @@ class CSVExporter:
                 self.logger.warning(f"Relationship {i} is not a dictionary, skipping")
                 continue
 
+            # Relationships nest extra fields under "metadata" rather than
+            # "properties" (#1796).
+            confidence = rel.get("confidence")
+            if confidence is None:
+                meta = rel.get("metadata")
+                confidence = meta.get("confidence", "") if isinstance(meta, dict) else ""
+
             normalized = {
                 "id": rel.get("id", ""),
-                "source_id": rel.get("source_id") or rel.get("source", ""),
-                "target_id": rel.get("target_id") or rel.get("target", ""),
+                "source_id": _first_endpoint(rel, SOURCE_ENDPOINT_NAMES),
+                "target_id": _first_endpoint(rel, TARGET_ENDPOINT_NAMES),
                 "type": rel.get("type") or rel.get("relationship_type", ""),
-                "confidence": rel.get("confidence", ""),
+                "confidence": confidence,
             }
 
             # Add metadata as JSON string if present

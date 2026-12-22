@@ -76,8 +76,12 @@ The browser opens automatically at `http://127.0.0.1:8000`. The interactive API 
   </Step>
   <Step title="Import new data without restarting">
     ```bash
-    # Import a JSON or CSV file into the running session
+    # Add a JSON or CSV file to the running session (existing nodes are kept)
     curl -X POST http://localhost:8000/api/import \
+      -F "file=@updated_graph.json"
+
+    # Make the session match the file: nodes/edges no longer in it are removed
+    curl -X POST "http://localhost:8000/api/import?mode=replace" \
       -F "file=@updated_graph.json"
     ```
   </Step>
@@ -100,16 +104,20 @@ The `semantica-explorer` command accepts exactly four flags:
 | `--no-browser` |: | off | Skip auto-opening the browser tab |
 
 <Note>
-  There are no flags for authentication, CORS, or log level in the CLI. CORS allowed origins are configured via the `EXPLORER_CORS_ORIGINS` environment variable (comma-separated, default: `http://localhost:5173,http://127.0.0.1:5173`).
+  There are no flags for authentication, CORS, or log level in the CLI. Allowed origins for HTTP CORS and WebSocket handshakes (`/ws/graph-updates`) are configured via the `ALLOWED_ORIGINS` environment variable (comma-separated). `EXPLORER_CORS_ORIGINS` is also supported as a legacy alias.
+
+  When launching via `semantica-explorer` without explicit environment variables, the server automatically allows connections from `localhost` and `127.0.0.1` on the configured `--port` (default: `8000`), in addition to local frontend development origins (`http://localhost:5173,http://127.0.0.1:5173`). When `--host` is not a loopback address, `http://<host>:<port>` is allowed as well, with an IPv6 host in brackets (`http://[fe80::1]:<port>`). With `--port 0` the operating system picks the port after start-up, so no port origin is added; set `ALLOWED_ORIGINS` to include it.
+
+  Without the CLI, `create_app()` uses the same default for every caller, including the module-level `app`, the Docker image and programmatic use: `localhost` and `127.0.0.1` on ports `5173` and `8000`, whatever port the app is actually served on. Those origins are local only, and the API key still protects the endpoints. Set `ALLOWED_ORIGINS` to replace the default.
 </Note>
 
 <Tip>
-  **CORS origins are configured via environment variable.** Set `EXPLORER_CORS_ORIGINS` to a comma-separated list of allowed origins before launching (e.g. `EXPLORER_CORS_ORIGINS="http://myapp.example.com"`).
+  **Origins are configured via environment variable.** To allow external or custom browser origins for both REST API CORS and real-time graph updates over WebSocket (`/ws/graph-updates`), set `ALLOWED_ORIGINS` (or `EXPLORER_CORS_ORIGINS`) to a comma-separated list of allowed origins before launching (e.g. `ALLOWED_ORIGINS="http://myapp.example.com"`). When explicitly set, only the specified origins are allowed.
 </Tip>
 
 ```bash
 # Full example
-EXPLORER_CORS_ORIGINS="http://myapp.example.com" \
+ALLOWED_ORIGINS="http://myapp.example.com" \
   semantica-explorer --graph my_graph.json --host 0.0.0.0 --port 8080 --no-browser
 ```
 
@@ -305,7 +313,7 @@ Full interactive docs at `http://localhost:8000/docs`. All endpoints accept and 
     | :-------- | :------ | :----------- |
     | `/api/export` | `POST` | Export graph as JSON or CSV: body: `{format, node_ids}` |
     | `/api/export/distance-enriched` | `POST` | Export pairwise distances as CSV or JSONL |
-    | `/api/import` | `POST` | Import nodes/edges from `.json` or `.csv` file (max 50 MB) |
+    | `/api/import` | `POST` | Import nodes/edges from `.json` or `.csv` file (max 50 MB). `?mode=add` (default) only adds; `?mode=replace` rebuilds the graph from the file and reports `nodes_removed`/`edges_removed` |
 
   </Accordion>
   <Accordion title="Health & Info">
@@ -394,6 +402,9 @@ The server only binds to `127.0.0.1` by default. To access Explorer from another
 
 **Empty graph after import**
 The import endpoint (`/api/import`) only parses `.json` and `.csv` files. Other formats return HTTP 422. JSON files must contain a top-level `entities`/`nodes` array or `relationships`/`edges` array.
+
+**Removed entities still show up after re-importing**
+`/api/import` is additive by default: it never deletes anything that is missing from the new file. Re-import with `?mode=replace` to make the session match the file. A replace whose file holds nothing loadable (empty, or only records without an id) is refused (HTTP 422) so a wrong upload cannot clear the graph. Provenance audit records of removed nodes are kept.
 
 **`PathFinder not available` error from `/api/graph/path`**
 Path finding requires the `semantica[kg]` extras. Install with `pip install "semantica[all]"`.

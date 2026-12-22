@@ -8,10 +8,14 @@ using FastAPI and uvicorn.
 import asyncio
 import logging
 import os
+import threading
+import numpy as np
 import uvicorn
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -20,13 +24,14 @@ from typing import List, Optional, Dict, Any
 
 from . import __version__
 from .core.orchestrator import Semantica
+from .utils.api_auth import anonymous_access_allowed, get_expected_api_key, require_auth
+from .utils.exceptions import ProcessingError
 from .utils.logging import setup_logging
 
 try:
     from .context.context_graph import ContextGraph
     from .explorer.session import GraphSession
     from .explorer.ws import ConnectionManager, install_graph_updates_websocket
-    from .explorer.dependencies import anonymous_access_allowed, get_expected_api_key, require_auth
     from .explorer.markdown_resources import MarkdownResourceRegistry
     from .explorer.runtime import explorer_capabilities, install_mutation_bridge
     EXPLORER_AVAILABLE = True
@@ -42,19 +47,20 @@ async def lifespan(app: FastAPI):
     """Lifecycle manager for startup and shutdown events."""
     logging.info("Starting up Semantica API...")
 
+    if anonymous_access_allowed():
+        logging.warning(
+            "SEMANTICA_ALLOW_ANONYMOUS=true — all API routes are "
+            "unauthenticated. Do not expose this process beyond localhost."
+        )
+    elif get_expected_api_key():
+        logging.info("API authentication: enabled (SEMANTICA_API_KEY set).")
+    else:
+        logging.warning(
+            "API authentication: NOT CONFIGURED. Protected routes "
+            "will return 503 until SEMANTICA_API_KEY is set."
+        )
+
     if EXPLORER_AVAILABLE:
-        if anonymous_access_allowed():
-            logging.warning(
-                "SEMANTICA_ALLOW_ANONYMOUS=true — all Explorer API routes are "
-                "unauthenticated. Do not expose this process beyond localhost."
-            )
-        elif get_expected_api_key():
-            logging.info("Explorer API authentication: enabled (SEMANTICA_API_KEY set).")
-        else:
-            logging.warning(
-                "Explorer API authentication: NOT CONFIGURED. Protected routes "
-                "will return 503 until SEMANTICA_API_KEY is set."
-            )
         try:
             logging.info("Initializing Graph engine and Database connection...")
             graph = ContextGraph()
@@ -92,11 +98,16 @@ app = FastAPI(
 )
 
 # --- CORS -----------------------------------------------------------
-# Allow origins from environment (comma-separated); defaults to
-# localhost only so production deployments must configure this.
-_cors_origins_env = os.environ.get(
-    "SEMANTICA_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+# Allow origins from environment (comma-separated). The default matches
+# semantica/explorer/app.py: the Vite dev server (5173) and this server's
+# own port (8000), on localhost and 127.0.0.1 only, so a browser opened on
+# the server can open its WebSocket. Production deployments must set
+# SEMANTICA_CORS_ORIGINS, which replaces the default entirely.
+_DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173,http://127.0.0.1:5173,"
+    "http://localhost:8000,http://127.0.0.1:8000"
 )
+_cors_origins_env = os.environ.get("SEMANTICA_CORS_ORIGINS", _DEFAULT_CORS_ORIGINS)
 _cors_origins = [o.strip() for o in _cors_origins_env.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
@@ -140,6 +151,14 @@ async def _global_error_handler(request: Request, exc: Exception):
 
 
 framework = Semantica()
+# The framework and its progress tracker are shared, so run one build at a time.
+_build_lock = threading.Lock()
+
+
+def _run_build(sources: List[str], options: Dict[str, Any]) -> Dict[str, Any]:
+    with _build_lock:
+        return framework.build_knowledge_base(sources=sources, **options)
+
 
 class BuildRequest(BaseModel):
     sources: List[str]
@@ -163,14 +182,31 @@ async def health():
     """Health check endpoint."""
     return {"status": "healthy"}
 
-@app.post("/build")
+@app.post("/build", dependencies=[Depends(require_auth)])
 async def build_kb(request: BuildRequest):
-    """Initiate knowledge base construction."""
+    """Build a knowledge base from the given sources and return the result.
+
+    Requires the ``X-API-Key`` header like every other API route: ``sources``
+    may name server-side paths and URLs, so this must never be open. Auth
+    comes from ``semantica.utils.api_auth`` rather than the Explorer package,
+    so the route stays protected even without the Explorer extras.
+    """
+    options = dict(request.config or {})
+    options.pop("sources", None)
     try:
-        # result = framework.build_knowledge_base(sources=request.sources, config=request.config)
-        return {"status": "accepted", "message": "Knowledge base construction initiated"}
+        # build_knowledge_base is blocking, so keep it off the event loop.
+        result = await run_in_threadpool(_run_build, request.sources, options)
+    except ProcessingError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    return jsonable_encoder(
+        result,
+        custom_encoder={
+            np.ndarray: lambda a: a.tolist(),
+            np.generic: lambda x: x.item(),
+        },
+    )
 
 
 if EXPLORER_AVAILABLE:
