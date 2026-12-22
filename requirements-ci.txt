@@ -1787,9 +1787,9 @@ google-api-core==2.34.0 \
     # via
     #   google-cloud-core
     #   google-cloud-storage
-google-auth==2.57.0 \
-    --hash=sha256:180dafe015cfb62193bea26b677500fab5b9fd51a1e825ebf3ad9b182047ae59 \
-    --hash=sha256:9b4f96d6a1feb5f7201231f47cfb3de08d8f176f8a61f9e461555116e95a8789
+google-auth==2.63.7 \
+    --hash=sha256:98b2b03bdd951e643512e34d3da528c1a7af85d4d2fead61512c3f5a89a3b944 \
+    --hash=sha256:f16b9bebc3ce358cbc1196d2ce052c8aad0742a0ab869ec07f85de586abb6058
     # via
     #   google-adk
     #   google-api-core
