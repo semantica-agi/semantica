@@ -47,7 +47,7 @@ from typing import Any, Dict, List, Optional, Union
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
-from .query_sanitize import sanitize_identifier
+from .query_sanitize import sanitize_identifier, sanitize_limit
 
 # Optional boto3 for AWS credentials and SigV4 signing
 try:
@@ -990,12 +990,14 @@ class AmazonNeptuneStore:
 
             # Build parameters
             params = {"node_id": str(node_id)}
-            for key, value in props_copy.items():
-                params[key] = value
+            for index, value in enumerate(props_copy.values()):
+                params[f"prop_{index}"] = value
 
             if use_merge:
                 # MERGE: Return existing node if ID matches, or create new
-                set_parts = [f"n.{key} = ${key}" for key in safe_keys]
+                set_parts = [
+                    f"n.{key} = $prop_{index}" for index, key in enumerate(safe_keys)
+                ]
 
                 if set_parts:
                     set_clause = ", ".join(set_parts)
@@ -1008,7 +1010,9 @@ class AmazonNeptuneStore:
                     query = f"MERGE (n:{label_str} {{`~id`: $node_id}}) RETURN n"
             else:
                 # CREATE: Will fail if node with same ID exists
-                prop_parts = ["`~id`: $node_id"] + [f"{key}: ${key}" for key in safe_keys]
+                prop_parts = ["`~id`: $node_id"] + [
+                    f"{key}: $prop_{index}" for index, key in enumerate(safe_keys)
+                ]
                 prop_assignments = ", ".join(prop_parts)
                 query = f"CREATE (n:{label_str} {{{prop_assignments}}}) RETURN n"
 
@@ -1158,6 +1162,9 @@ class AmazonNeptuneStore:
         Returns:
             List of matching nodes
         """
+        # LIMIT is interpolated into the query string; validate it outside
+        # the try/except so a bad value raises ValidationError.
+        limit = sanitize_limit(limit)
         try:
             self._ensure_connected()
 
@@ -1345,9 +1352,11 @@ class AmazonNeptuneStore:
             # Build property assignments including ~id
             safe_rel_type = sanitize_identifier(rel_type, "relationship type")
             prop_parts = ["`~id`: $rel_id"]
-            for key, value in props_copy.items():
-                prop_parts.append(f"{sanitize_identifier(key, 'property key')}: ${key}")
-                params[key] = value
+            for index, (key, value) in enumerate(props_copy.items()):
+                safe_key = sanitize_identifier(key, "property key")
+                param = f"prop_{index}"
+                prop_parts.append(f"{safe_key}: ${param}")
+                params[param] = value
 
             prop_assignments = ", ".join(prop_parts)
             query = (
@@ -1405,6 +1414,8 @@ class AmazonNeptuneStore:
         Returns:
             List of matching relationships
         """
+        # See get_nodes: LIMIT is interpolated, so validate it first.
+        limit = sanitize_limit(limit)
         try:
             self._ensure_connected()
 

@@ -32,7 +32,7 @@ Main Classes:
 Example Usage:
     >>> from semantica.semantic_extract.config import config
     >>> api_key = config.get_api_key("openai")
-    >>> config.set_provider("openai", api_key="sk-...", model="gpt-4")
+    >>> config.set_provider("openai", api_key="sk-...", model="gpt-4o-mini")
     >>> provider_config = config.get_provider_config("gemini")
 
 Author: Semantica Contributors
@@ -93,10 +93,11 @@ class Config:
                     with open(config_file, "r") as f:
                         self._configs.update(json.load(f) or {})
                 elif config_file.endswith(".toml"):
-                    import toml
+                    # tomllib needs a binary file.
+                    import tomllib
 
-                    with open(config_file, "r") as f:
-                        self._configs.update(toml.load(f) or {})
+                    with open(config_file, "rb") as f:
+                        self._configs.update(tomllib.load(f) or {})
             except Exception as e:
                 self.logger.warning(f"Failed to load config file {config_file}: {e}")
 
