@@ -234,8 +234,27 @@ jobs:
           #   https://github.com/semantica-agi/semantica/actions/runs/34296586683
           #   where this ignore list had only the GHSA id but the report's `id`
           #   was the CVE, so the gate still failed.
-          # None accepted at the moment.
-          IGNORED_VULN_IDS=""
+          # orjson 3.12.0 (transitive), accepted 2026-12-22: four advisories published
+          #   2026-12-22 with no fixed release - 3.13.0, the latest on PyPI, is still
+          #   inside every affected range, and one of them (GHSA-gxwc-9pfr-x84p) starts
+          #   at 3.12.0 while the others reach back to 2.x/3.5/3.10, so no upgrade or
+          #   downgrade clears all four. Re-evaluate as soon as orjson ships a release
+          #   above 3.13.0: bump the pin and delete these entries.
+          #     PYSEC-2026-4403 to PYSEC-2026-4406 - the ids pip-audit reports for
+          #       these four today; the GHSA/CVE ids below are their aliases
+          #     GHSA-x24x-6cph-g679 / CVE-2026-120506 - compact serializer writes past
+          #       the output buffer when closing nested arrays
+          #     GHSA-8w9h-qcf8-jg86 / CVE-2026-111182 - wrong object key reused after a
+          #       hash collision
+          #     GHSA-xx49-6mph-j9xm / CVE-2026-111189 - use-after-free in loads() on a
+          #       released memoryview
+          #     GHSA-gxwc-9pfr-x84p / CVE-2026-111186 - heap buffer overflow in dumps()
+          # pillow 13.0.0, accepted 2026-12-22: GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940
+          #   (ImageMath integer division/modulo can raise a hardware exception, i.e. a
+          #   crash). Affects <= 13.0.0, which is the latest release, so there is no
+          #   fixed version to move to. Re-evaluate when Pillow ships a release above
+          #   13.0.0: bump the pin and delete these entries.
+          IGNORED_VULN_IDS="GHSA-x24x-6cph-g679,CVE-2026-120506,GHSA-8w9h-qcf8-jg86,CVE-2026-111182,GHSA-xx49-6mph-j9xm,CVE-2026-111189,GHSA-gxwc-9pfr-x84p,CVE-2026-111186,PYSEC-2026-4403,PYSEC-2026-4404,PYSEC-2026-4405,PYSEC-2026-4406,GHSA-rr9w-vmjp-9cg9,CVE-2026-137940"
 
           # Exported so the "Comment PR with Security Results" step below can
           # apply the same exclusion list to the raw report - it reads
