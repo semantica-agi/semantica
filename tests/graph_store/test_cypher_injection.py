@@ -14,6 +14,7 @@ behavior used as the reference implementation.
 """
 
 import pytest
+import sys
 import unittest
 from unittest.mock import MagicMock
 
@@ -390,6 +391,110 @@ class TestGraphStoreHopsForwarding(unittest.TestCase):
         result = gs.get_neighbors(node_id=1, depth=4)
         self.assertIsInstance(result, list)
         self.assertIn("*1..4", captured["query"])
+
+
+# ---------------------------------------------------------------------------
+# Identifier anchoring and LIMIT validation
+# ---------------------------------------------------------------------------
+
+EVIL_LIMIT = "1 MATCH (victim) DETACH DELETE victim"
+
+
+class TestSanitizeIdentifierAnchoring(unittest.TestCase):
+    def test_trailing_newline_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            sanitize_identifier("Person\n")
+
+    def test_embedded_newline_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            sanitize_identifier("Person\nMATCH")
+
+
+class TestSanitizeLimit(unittest.TestCase):
+    def test_valid_limits(self):
+        from semantica.graph_store.query_sanitize import sanitize_limit
+
+        self.assertEqual(sanitize_limit(0), 0)
+        self.assertEqual(sanitize_limit(100), 100)
+        self.assertEqual(sanitize_limit("25"), 25)
+        self.assertEqual(sanitize_limit(sys.maxsize), sys.maxsize)
+
+    def test_invalid_limits(self):
+        from semantica.graph_store.query_sanitize import sanitize_limit
+
+        for bad in (EVIL_LIMIT, "10; DROP", None, -1, True, [], float("inf")):
+            with self.subTest(limit=bad):
+                with self.assertRaises(ValidationError):
+                    sanitize_limit(bad)
+
+
+class TestNeptuneLimitValidation(unittest.TestCase):
+    def _make_store(self):
+        from semantica.graph_store.amazon_neptune import AmazonNeptuneStore
+
+        store = _wire(AmazonNeptuneStore.__new__(AmazonNeptuneStore))
+        store._connected = True
+        store._ensure_connected = lambda: None
+        store._run_query = MagicMock(return_value=[])
+        store._parse_results = lambda r: []
+        return store
+
+    def test_get_nodes_rejects_malicious_limit(self):
+        store = self._make_store()
+        with self.assertRaises(ValidationError):
+            store.get_nodes(limit=EVIL_LIMIT)
+        store._run_query.assert_not_called()
+
+    def test_get_relationships_rejects_malicious_limit(self):
+        store = self._make_store()
+        with self.assertRaises(ValidationError):
+            store.get_relationships(node_id="n1", limit=EVIL_LIMIT)
+        with self.assertRaises(ValidationError):
+            store.get_relationships(limit=EVIL_LIMIT)
+        store._run_query.assert_not_called()
+
+    def test_valid_limit_is_interpolated(self):
+        store = self._make_store()
+        store.get_nodes(limit="5")
+        self.assertTrue(store._run_query.call_args[0][0].endswith("LIMIT 5"))
+        store.get_relationships(limit=7)
+        self.assertTrue(store._run_query.call_args[0][0].endswith("LIMIT 7"))
+
+
+class TestFalkorDBLimitValidation(unittest.TestCase):
+    def _make_store(self):
+        from semantica.graph_store import falkordb_store as m
+
+        store = _wire(m.FalkorDBStore.__new__(m.FalkorDBStore))
+        captured = {}
+
+        class Graph:
+            def query(self, q, params=None):
+                captured["query"] = q
+                return type("R", (), {"result_set": []})()
+
+        store._ensure_graph = lambda: Graph()
+        store._captured = captured
+        return store
+
+    def test_get_nodes_rejects_malicious_limit(self):
+        store = self._make_store()
+        with self.assertRaises(ValidationError):
+            store.get_nodes(limit=EVIL_LIMIT)
+        self.assertNotIn("query", store._captured)
+
+    def test_get_relationships_rejects_malicious_limit(self):
+        store = self._make_store()
+        with self.assertRaises(ValidationError):
+            store.get_relationships(node_id=1, direction="out", limit=EVIL_LIMIT)
+        self.assertNotIn("query", store._captured)
+
+    def test_valid_limit_is_interpolated(self):
+        store = self._make_store()
+        store.get_nodes(limit=3)
+        self.assertIn("LIMIT 3", store._captured["query"])
+        store.get_relationships(limit="4")
+        self.assertIn("LIMIT 4", store._captured["query"])
 
 
 if __name__ == "__main__":

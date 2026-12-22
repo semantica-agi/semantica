@@ -51,6 +51,16 @@ WORKDIR /app
 #   patching clears the alerts.
 # - #6199-#6200: zlib1g (fixed in 1:1.3.dfsg+really1.3.1-1+deb13u1) for
 #   CVE-2026-76844 and CVE-2026-85091 (heap buffer overflow in gz_vacate()).
+# - #6201: libzstd1 (fixed in 1.5.7+dfsg-1+deb13u1) for CVE-2026-124851
+#   (decompressed output can leak up to 64 KiB of an internal buffer left
+#   over from earlier decompressions on the same context).
+# - #6202-#6203: libc6 and libc-bin (one source package, fixed in
+#   2.41-12+deb13u6) for CVE-2026-136270 (privilege escalation in AT_SECURE
+#   programs via the OUTPUT_CHARSET environment variable).
+# - #6204-#6205: passwd and login.defs (shadow source package, fixed in
+#   1:4.17.5-0+deb13u1) for CVE-2026-150246 (local privilege escalation via a
+#   --prefix symlink race). The app runs as the unprivileged `semantica` user
+#   with a nologin shell, but patching clears the alerts.
 #
 # --only-upgrade scopes this to just the named packages instead of a
 # blanket `apt-get upgrade` (terrascan AC_DOCKER_0052 - that breaks build
@@ -80,7 +90,13 @@ RUN apt-get update \
         libssl3t64 \
         openssl-provider-legacy \
         apt \
-        libapt-pkg7.0         zlib1g \
+        libapt-pkg7.0 \
+        zlib1g \
+        libzstd1 \
+        libc6 \
+        libc-bin \
+        passwd \
+        login.defs \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system semantica \
