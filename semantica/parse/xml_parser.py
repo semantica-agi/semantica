@@ -42,6 +42,7 @@ except (ImportError, OSError):
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from ._path_utils import resolve_file_path
 
 
 @dataclass
@@ -94,11 +95,7 @@ class XMLParser:
             XMLData: Parsed XML data
         """
         # Track XML parsing
-        file_path_obj = None
-        if isinstance(file_path, Path) or (
-            isinstance(file_path, str) and Path(file_path).exists()
-        ):
-            file_path_obj = Path(file_path)
+        file_path_obj = resolve_file_path(file_path)
 
         tracking_id = self.progress_tracker.start_tracking(
             file=str(file_path_obj) if file_path_obj else None,
@@ -274,10 +271,11 @@ class XMLParser:
                 "Install it with: pip install 'semantica[documents]'"
             )
 
+        file_path_obj = resolve_file_path(file_path)
         xml_string = (
-            file_path
-            if isinstance(file_path, str) and not Path(file_path).exists()
-            else Path(file_path).read_text(encoding="utf-8")
+            file_path_obj.read_text(encoding="utf-8")
+            if file_path_obj is not None
+            else file_path
         )
         parser = etree.XMLParser(remove_blank_text=True, remove_comments=True)
         root = etree.fromstring(xml_string.encode("utf-8"), parser=parser)

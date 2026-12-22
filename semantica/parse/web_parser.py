@@ -41,6 +41,7 @@ except (ImportError, OSError):
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from ._path_utils import resolve_file_path
 from .html_parser import HTMLParser
 from .xml_parser import XMLParser
 
@@ -196,10 +197,9 @@ class HTMLContentParser(HTMLParser):
                 "Install it with: pip install 'semantica[documents]'"
             )
 
-        if isinstance(html_content, Path) or (
-            isinstance(html_content, str) and Path(html_content).exists()
-        ):
-            with open(html_content, "r", encoding="utf-8", errors="ignore") as f:
+        file_path = resolve_file_path(html_content)
+        if file_path is not None:
+            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
                 html_string = f.read()
         else:
             html_string = html_content
@@ -244,10 +244,9 @@ class HTMLContentParser(HTMLParser):
         Returns:
             str: Cleaned HTML
         """
-        if isinstance(html_content, Path) or (
-            isinstance(html_content, str) and Path(html_content).exists()
-        ):
-            with open(html_content, "r", encoding="utf-8", errors="ignore") as f:
+        file_path = resolve_file_path(html_content)
+        if file_path is not None:
+            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
                 html_string = f.read()
         else:
             html_string = html_content
@@ -343,10 +342,9 @@ class JavaScriptRenderer:
                 "JavaScript rendering not available (Selenium not configured)"
             )
             # Return original content if JavaScript rendering is not available
-            if isinstance(html_content, Path) or (
-                isinstance(html_content, str) and Path(html_content).exists()
-            ):
-                with open(html_content, "r", encoding="utf-8", errors="ignore") as f:
+            file_path = resolve_file_path(html_content)
+            if file_path is not None:
+                with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
                     return f.read()
             return html_content
 
@@ -359,10 +357,8 @@ class JavaScriptRenderer:
                 self.driver = webdriver.Chrome(options=self.driver_options)
 
             # Load HTML content
-            if isinstance(html_content, Path) or (
-                isinstance(html_content, str) and Path(html_content).exists()
-            ):
-                file_path = Path(html_content)
+            file_path = resolve_file_path(html_content)
+            if file_path is not None:
                 url = f"file://{file_path.absolute()}"
             else:
                 # Create temporary HTML file

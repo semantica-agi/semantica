@@ -41,6 +41,7 @@ except (ImportError, OSError):
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from ._path_utils import resolve_file_path
 
 
 @dataclass
@@ -123,11 +124,7 @@ class HTMLParser:
             )
 
         # Track HTML parsing
-        file_path = None
-        if isinstance(html_content, Path) or (
-            isinstance(html_content, str) and Path(html_content).exists()
-        ):
-            file_path = Path(html_content)
+        file_path = resolve_file_path(html_content)
 
         tracking_id = self.progress_tracker.start_tracking(
             file=str(file_path) if file_path else None,

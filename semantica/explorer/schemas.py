@@ -217,7 +217,11 @@ class LinkPredictionResponse(BaseModel):
 
 
 class DedupRequest(BaseModel):
-    threshold: float = Field(default=0.8, ge=0.0, le=1.0)
+    # The floor matches the minimum of the Entity Resolution tab's threshold
+    # slider (0.50). Below it nearly every pair of nodes counts as a
+    # "duplicate", so a scan would flag a large share of all n^2 pairs, which
+    # costs memory and is not useful to review.
+    threshold: float = Field(default=0.8, ge=0.5, le=1.0)
 
 
 class DuplicatePair(BaseModel):
@@ -332,6 +336,12 @@ class ImportResponse(BaseModel):
     edges_added: int = 0
     nodes_imported: Optional[int] = None
     edges_imported: Optional[int] = None
+    # ``mode=replace`` only: what the import dropped from the session. Both
+    # stay 0 in the default additive mode, which never removes anything.
+    mode: str = "add"
+    nodes_removed: int = 0
+    edges_removed: int = 0
+    annotations_removed: int = 0
 
 
 class AnnotationCreate(BaseModel):

@@ -98,6 +98,12 @@ Main Classes:
     - ParquetIngestor: Apache Parquet file and partitioned dataset processing
     - ArrowIngestor: Apache Arrow IPC and Feather file processing
     - XMLIngestor: XML file parsing, validation, and metadata extraction
+    - DuckDBIngestor: DuckDB database and query result processing
+    - ElasticIngestor: Elasticsearch index and document processing
+    - GDriveIngestor: Google Drive file and folder processing
+    - HuggingFaceIngestor: Hugging Face dataset processing
+    - MongoIngestor: MongoDB collection and document processing
+    - PandasIngestor: pandas DataFrame and tabular file processing
     - MethodRegistry: Registry for custom ingestion methods
     - IngestConfig: Configuration manager for ingest module
 
@@ -143,6 +149,7 @@ if TYPE_CHECKING:
         Dynamics365Data,
         Dynamics365Ingestor,
     )
+    from .ohi_ingestor import OhiIngestor
     from .powerbi_ingestor import (
         PowerBIConnector,
         PowerBIData,
@@ -243,6 +250,8 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     # Ontology ingestion
     "OntologyIngestor": (".ontology_ingestor", "OntologyIngestor"),
     "OntologyData": (".ontology_ingestor", "OntologyData"),
+    # OHI catalog ingestion
+    "OhiIngestor": (".ohi_ingestor", "OhiIngestor"),
     # Snowflake ingestion
     "SnowflakeIngestor": (".snowflake_ingestor", "SnowflakeIngestor"),
     "SnowflakeData": (".snowflake_ingestor", "SnowflakeData"),
@@ -304,6 +313,25 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "LookerIngestor": (".looker_ingestor", "LookerIngestor"),
     "LookerData": (".looker_ingestor", "LookerData"),
     "LookerConnector": (".looker_ingestor", "LookerConnector"),
+    # DuckDB ingestion
+    "DuckDBIngestor": (".duckdb_ingestor", "DuckDBIngestor"),
+    "DuckDBData": (".duckdb_ingestor", "DuckDBData"),
+    # Elasticsearch ingestion
+    "ElasticIngestor": (".elastic_ingestor", "ElasticIngestor"),
+    "ElasticData": (".elastic_ingestor", "ElasticData"),
+    # Google Drive ingestion
+    "GDriveIngestor": (".gdrive_ingestor", "GDriveIngestor"),
+    "GDriveData": (".gdrive_ingestor", "GDriveData"),
+    # Hugging Face dataset ingestion
+    "HuggingFaceIngestor": (".huggingface_ingestor", "HuggingFaceIngestor"),
+    "HFData": (".huggingface_ingestor", "HFData"),
+    # MongoDB ingestion
+    "MongoIngestor": (".mongo_ingestor", "MongoIngestor"),
+    "MongoData": (".mongo_ingestor", "MongoData"),
+    "MongoConnector": (".mongo_ingestor", "MongoConnector"),
+    # pandas DataFrame ingestion
+    "PandasIngestor": (".pandas_ingestor", "PandasIngestor"),
+    "PandasData": (".pandas_ingestor", "PandasData"),
 }
 
 _OPTIONAL_DEPENDENCY_MESSAGES = {
@@ -350,6 +378,10 @@ _OPTIONAL_DEPENDENCY_MESSAGES = {
         "Apache Airflow ingestion requires optional dependency 'requests'. "
         "Install it with: "
         'pip install \"semantica[ingest-airflow]\"'
+    ),
+    ".ohi_ingestor": (
+        "OHI ingestion requires optional dependency 'ohi-sdk'. "
+        "Install it with: pip install 'semantica[ingest-ohi]'"
     ),
     ".tableau_ingestor": (
         "Tableau ingestion requires optional dependency 'tableauserverclient'. "
@@ -585,6 +617,8 @@ __all__ = [
     # Ontology ingestion
     "OntologyIngestor",
     "OntologyData",
+    # OHI catalog ingestion
+    "OhiIngestor",
     # Snowflake ingestion
     "SnowflakeIngestor",
     "SnowflakeData",
@@ -646,6 +680,25 @@ __all__ = [
     "LookerIngestor",
     "LookerData",
     "LookerConnector",
+    # DuckDB ingestion
+    "DuckDBIngestor",
+    "DuckDBData",
+    # Elasticsearch ingestion
+    "ElasticIngestor",
+    "ElasticData",
+    # Google Drive ingestion
+    "GDriveIngestor",
+    "GDriveData",
+    # Hugging Face dataset ingestion
+    "HuggingFaceIngestor",
+    "HFData",
+    # MongoDB ingestion
+    "MongoIngestor",
+    "MongoData",
+    "MongoConnector",
+    # pandas DataFrame ingestion
+    "PandasIngestor",
+    "PandasData",
     # Registry and Methods
     "MethodRegistry",
     "method_registry",

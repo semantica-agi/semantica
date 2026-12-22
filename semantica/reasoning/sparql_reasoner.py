@@ -19,11 +19,26 @@ Main Classes:
     - SPARQLQueryResult: Dataclass for SPARQL query results
 
 Example Usage:
+    ``execute_query`` needs a triplet store -- it refuses to run without
+    one rather than return an empty result set:
+
     >>> from semantica.reasoning import SPARQLReasoner
-    >>> reasoner = SPARQLReasoner()
+    >>> from semantica.triplet_store import TripletStore
+    >>> store = TripletStore(
+    ...     backend="jena", endpoint="http://localhost:3030/ds"
+    ... )
+    >>> reasoner = SPARQLReasoner(triplet_store=store)
     >>> query = "SELECT ?s ?p ?o WHERE { ?s ?p ?o }"
-    >>> result = reasoner.query(query)
-    >>> expanded = reasoner.expand_query(query, rules)
+    >>> result = reasoner.execute_query(query)
+
+    Query expansion needs no store. Rules come from
+    ``add_inference_rule``, not from an argument to ``expand_query``:
+
+    >>> expander = SPARQLReasoner()
+    >>> expander.add_inference_rule("IF ?x is_a Person THEN ?x is_a Human")
+    >>> expanded = expander.expand_query(
+    ...     "SELECT ?x WHERE { ?x a :Person . }"
+    ... )
 
 Author: Semantica Contributors
 License: MIT
@@ -38,6 +53,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from ..utils.rdf_safety import reject_sparql_service
 from .reasoner import Reasoner, Rule
 
 
@@ -713,6 +729,13 @@ class SPARQLReasoner:
         inferred_triples = 0
         if self.enable_inference and self.reasoner.rules:
             inferred_triples = self._materialize_inference(graph)
+
+        # rdflib evaluates SERVICE by fetching the IRI itself, with no SSRF
+        # filtering; refuse federated queries on this local fallback graph.
+        try:
+            reject_sparql_service(query)
+        except ValueError as e:
+            raise ValidationError(str(e)) from e
 
         try:
             raw_result = graph.query(query)
