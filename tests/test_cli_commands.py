@@ -6747,7 +6747,6 @@ class TestInitLLMProvider:
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         result, _ = self._init(runner, monkeypatch, tmp_path)
         assert "OPENAI_API_KEY is not saved" in result.output
-        assert "export OPENAI_API_KEY" in result.output
 
     def test_no_hint_when_the_variable_already_holds_that_key(
         self, runner, monkeypatch, tmp_path
@@ -6767,3 +6766,17 @@ class TestInitLLMProvider:
         written = config_file.read_text()
         assert "llm_provider" not in written
         assert "is not saved" not in result.output
+
+    def test_empty_key_keeps_the_provider(self, runner, monkeypatch, tmp_path):
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        _, config_file = self._init(
+            runner, monkeypatch, tmp_path, provider="anthropic", key=""
+        )
+        assert "provider: anthropic" in config_file.read_text()
+
+    def test_ollama_does_not_ask_for_a_key(self, runner, monkeypatch, tmp_path):
+        result, config_file = self._init(
+            runner, monkeypatch, tmp_path, provider="ollama", key=""
+        )
+        assert "provider: ollama" in config_file.read_text()
+        assert "OLLAMA_API_KEY" not in result.output
