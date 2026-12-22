@@ -32,6 +32,7 @@ from ..semantic_extract.triplet_extractor import Triplet
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from ..utils.rdf_safety import reject_sparql_service
 from . import sparql_escaping
 
 # Optional Jena imports
@@ -247,10 +248,17 @@ class JenaStore:
                 try:
                     subject = URIRef(triplet.subject)
                     predicate = URIRef(triplet.predicate)
+                    metadata = triplet.metadata or {}
+                    is_literal = metadata.get("language") or metadata.get("datatype")
                     obj = (
                         URIRef(triplet.object)
-                        if triplet.object.startswith("http")
-                        else Literal(triplet.object)
+                        if triplet.object.startswith("http") and not is_literal
+                        else Literal(
+                            triplet.object,
+                            lang=metadata.get("language"),
+                            datatype=metadata.get("datatype"),
+                            normalize=False,
+                        )
                     )
 
                     if context is not None:
@@ -325,19 +333,27 @@ class JenaStore:
             if object:
                 query_parts.append(f"?o = <{sparql_escaping.validate_uri(object)}>")
 
-            where_clause = " ".join(query_parts) if query_parts else ""
-            query = f"SELECT ?s ?p ?o WHERE {{ ?s ?p ?o {where_clause} }}"
+            where_clause = f" FILTER({' && '.join(query_parts)})" if query_parts else ""
+            query = f"SELECT ?s ?p ?o WHERE {{ ?s ?p ?o .{where_clause} }}"
 
             results = self.graph.query(query)
 
             triplets = []
             for row in results:
+                metadata = {"source": "jena"}
+                if isinstance(row.o, Literal):
+                    if row.o.language:
+                        metadata["language"] = row.o.language
+                    elif row.o.datatype and str(row.o.datatype) != (
+                        "http://www.w3.org/2001/XMLSchema#string"
+                    ):
+                        metadata["datatype"] = str(row.o.datatype)
                 triplets.append(
                     Triplet(
                         subject=str(row.s),
                         predicate=str(row.p),
                         object=str(row.o),
-                        metadata={"source": "jena"},
+                        metadata=metadata,
                     )
                 )
 
@@ -370,10 +386,17 @@ class JenaStore:
         try:
             subject = URIRef(triplet.subject)
             predicate = URIRef(triplet.predicate)
+            metadata = triplet.metadata or {}
+            is_literal = metadata.get("language") or metadata.get("datatype")
             obj = (
                 URIRef(triplet.object)
-                if triplet.object.startswith("http")
-                else Literal(triplet.object)
+                if triplet.object.startswith("http") and not is_literal
+                else Literal(
+                    triplet.object,
+                    lang=metadata.get("language"),
+                    datatype=metadata.get("datatype"),
+                    normalize=False,
+                )
             )
 
             self.graph.remove((subject, predicate, obj, self.graph.default_graph))
@@ -428,6 +451,16 @@ class JenaStore:
                 result_format = "construct" if self._is_construct_query(query) else "bindings"
             elif result_format not in ("construct", "bindings"):
                 raise ValidationError(f"Invalid result_format: {result_format!r}")
+
+            # A local (in-memory) graph is queried by rdflib's own engine,
+            # which evaluates SERVICE by fetching the IRI itself with no SSRF
+            # filtering. A remote endpoint evaluates SERVICE server-side under
+            # its own policy, so the check applies to local graphs only.
+            if not isinstance(getattr(self.graph, "store", None), SPARQLStore):
+                try:
+                    reject_sparql_service(query)
+                except ValueError as e:
+                    raise ValidationError(str(e)) from e
 
             results = self.graph.query(query)
 

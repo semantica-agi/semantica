@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from .sparql_escaping import validate_uri
 
 
 @dataclass
@@ -395,6 +396,10 @@ class QueryEngine:
         if not use_alignments:
             return [entity_uri]
 
+        # Validate before tracking starts so a rejected URI doesn't leave a
+        # dangling tracker entry.
+        safe_uri = self._sanitize_uri(entity_uri)
+
         tracking_id = self.progress_tracker.start_tracking(
             module="triplet_store",
             submodule="QueryEngine",
@@ -402,8 +407,6 @@ class QueryEngine:
         )
 
         # SPARQL query to find bidirectional alignments
-        
-        safe_uri = self._sanitize_uri(entity_uri)
         query = f"""
         SELECT DISTINCT ?aligned WHERE {{
             {{ <{safe_uri}> ?p ?aligned }}
@@ -540,10 +543,18 @@ class QueryEngine:
         self.query_cache[cache_key] = result
     
     def _sanitize_uri(self, uri: str) -> str:
-        """Prevent SPARQL injection by percent-encoding dangerous characters."""
-        if not isinstance(uri, str):
-            return ""
-        return uri.replace("<", "%3C").replace(">", "%3E")
+        """Validate a URI before it is interpolated into a SPARQL ``<...>`` IRI.
+
+        Percent-encoding ``<``/``>`` alone is not enough: SPARQL parsers
+        expand ``\\u``/``\\U`` escapes inside IRIs before parsing, so a
+        backslash escape could still close the IRI. Delegates to
+        :func:`~semantica.triplet_store.sparql_escaping.validate_uri`, which
+        rejects backslashes and other characters not allowed in an IRI.
+
+        Raises:
+            ValidationError: If ``uri`` is not a safe absolute IRI.
+        """
+        return validate_uri(uri)
 
     def clear_cache(self) -> None:
         """Clear query cache."""

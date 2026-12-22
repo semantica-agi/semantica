@@ -10,6 +10,9 @@ Security contract
   queries never touch the session. A multi-statement injection appended
   after an allowed keyword (e.g. ``SELECT ... ; DROP ALL``) is caught by
   the keyword scan itself, not left to rdflib's parser.
+* Federated ``SERVICE`` clauses are rejected (found by parsing the query,
+  not by keyword matching) because rdflib would fetch the SERVICE IRI
+  itself, without any SSRF protection.
 * rdflib's parser remains a second line of defense for malformed multi-
   statement syntax that doesn't contain any forbidden keyword (e.g.
   ``SELECT ... ; ASK ...``), which SPARQL 1.1 Query doesn't permit.
@@ -25,6 +28,7 @@ import rdflib
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from ...utils.rdf_safety import reject_sparql_service
 from ..dependencies import get_session
 from ..session import GraphSession
 
@@ -236,6 +240,14 @@ async def execute_sparql(
             total=0,
             error="Only SELECT, ASK, CONSTRUCT, and DESCRIBE queries are permitted.",
         )
+
+    # rdflib evaluates SERVICE by issuing an HTTP request to the given IRI
+    # itself (no SSRF filtering), so federated queries are refused outright.
+    # Parsing runs off the event loop, like graph.query below.
+    try:
+        await asyncio.to_thread(reject_sparql_service, req.query)
+    except ValueError as exc:
+        return SparqlResponse(columns=[], rows=[], total=0, error=str(exc))
 
     try:
         graph = await asyncio.to_thread(_build_rdflib_graph, session)

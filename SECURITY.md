@@ -7,12 +7,37 @@ upgrade to the latest release to receive them.
 
 | Version | Python      | Supported          |
 | ------- | ----------- | ------------------ |
-| 0.8.x   | 3.11 – 3.13 | :white_check_mark: |
+| 0.8.x   | 3.11.5 – 3.13 | :white_check_mark: |
 | < 0.8   | 3.10 – 3.13 | :x:                |
 
 0.7.x is the last line that installs on Python 3.10, so Python 3.10 users
 receive no further fixes, including the Pillow 13 security fixes, which need
-Python 3.11. See the 0.8.0 entry in the CHANGELOG.
+Python 3.11.5. See the 0.8.0 entry in the CHANGELOG.
+
+## Published Security Advisories
+
+**Every published advisory is fixed. The current release (0.8.x) is not affected by any of them.**
+
+We publish an advisory for every confirmed vulnerability, whoever reported it, so that users on older versions get Dependabot and `pip-audit` alerts telling them to upgrade. Each row lists the exact range of affected releases (first to last, inclusive) and the release that fixed it. See [Disclosure Policy](#4-disclosure-policy) for how reports are handled.
+
+| Advisory | Severity | Issue | Affected versions | Status |
+|---|---|---|---|---|
+| [GHSA-63gw-cwm2-ff9j](https://github.com/semantica-agi/semantica/security/advisories/GHSA-63gw-cwm2-ff9j) | High | Missing API-key auth on the legacy server's `POST /build` | 0.2.0 – 0.7.0 | ✅ Fixed in **0.8.0** |
+| [GHSA-hfqh-j3fw-9xf9](https://github.com/semantica-agi/semantica/security/advisories/GHSA-hfqh-j3fw-9xf9) | High | SSRF guard bypass via IPv6 transition addresses | 0.0.1 – 0.7.0 | ✅ Fixed in **0.8.0** |
+| [GHSA-mf9v-j53m-fw35](https://github.com/semantica-agi/semantica/security/advisories/GHSA-mf9v-j53m-fw35) | Medium | SSRF via JSON-LD `@context` in ontology ingestion | 0.5.0 – 0.7.0 | ✅ Fixed in **0.8.0** |
+| [GHSA-69cm-q2rq-6ffp](https://github.com/semantica-agi/semantica/security/advisories/GHSA-69cm-q2rq-6ffp) | Medium | SSRF via remote JSON-LD `@context` in caller-supplied RDF | 0.2.4 – 0.7.0 | ✅ Fixed in **0.8.0** |
+| [GHSA-g8vw-g2p4-52vv](https://github.com/semantica-agi/semantica/security/advisories/GHSA-g8vw-g2p4-52vv) | Medium | SSRF via JSON-LD `@context` and SPARQL `SERVICE` in Explorer routes | 0.5.0 – 0.7.0 | ✅ Fixed in **0.8.0** |
+| [GHSA-pxgm-jpwx-8vg9](https://github.com/semantica-agi/semantica/security/advisories/GHSA-pxgm-jpwx-8vg9) | Medium | SSRF via unguarded robots.txt fetch in `WebIngestor` | 0.0.1 – 0.7.0 | ✅ Fixed in **0.8.0** |
+| [GHSA-jmjx-qq34-97m3](https://github.com/semantica-agi/semantica/security/advisories/GHSA-jmjx-qq34-97m3) | Medium | Unbounded node load in `POST /api/enrich/dedup` (authenticated DoS) | 0.4.0 – 0.7.0 | ✅ Fixed in **0.8.0** |
+| [GHSA-vmjc-px24-cwh6](https://github.com/semantica-agi/semantica/security/advisories/GHSA-vmjc-px24-cwh6) | High | DNS rebinding bypass of SSRF protection in REST/Web ingestors | 0.0.1 – 0.6.5 | ✅ Fixed in **0.6.6** |
+| [GHSA-j4mq-hprp-987v](https://github.com/semantica-agi/semantica/security/advisories/GHSA-j4mq-hprp-987v) | Critical | Missing authentication on Explorer API routes | 0.2.0 – 0.6.0 | ✅ Fixed in **0.6.5** |
+| [GHSA-482h-hw99-h62p](https://github.com/semantica-agi/semantica/security/advisories/GHSA-482h-hw99-h62p) | Critical | Cypher injection via node labels and property keys | 0.2.0 – 0.6.0 | ✅ Fixed in **0.6.5** |
+| [GHSA-8vgg-8mr4-r236](https://github.com/semantica-agi/semantica/security/advisories/GHSA-8vgg-8mr4-r236) | Critical | SPARQL injection via triplet IRIs | 0.2.0 – 0.6.0 | ✅ Fixed in **0.6.5** |
+| [GHSA-8c7v-62gr-hj6g](https://github.com/semantica-agi/semantica/security/advisories/GHSA-8c7v-62gr-hj6g) | High | SSRF via unvalidated redirects in ontology URL fetching | 0.5.0 – 0.6.0 | ✅ Fixed in **0.6.5** |
+| [GHSA-hgf9-m2m4-m4g3](https://github.com/semantica-agi/semantica/security/advisories/GHSA-hgf9-m2m4-m4g3) | High | SSRF via redirect bypass in ontology URL fetch | 0.5.0 – 0.6.0 | ✅ Fixed in **0.6.5** |
+| [GHSA-4643-wpgq-w329](https://github.com/semantica-agi/semantica/security/advisories/GHSA-4643-wpgq-w329) | Medium | No Origin check on `/ws/graph-updates` in anonymous mode | 0.4.0 – 0.6.0 | ✅ Fixed in **0.6.5** |
+
+**To stay protected**, run the latest release: `pip install -U semantica`.
 
 ## Reporting a Vulnerability
 
@@ -236,19 +261,7 @@ Some dependency advisories cannot be fixed from inside this repository. Each
 one is recorded here with what it affects and when to revisit it, and its IDs
 are accepted in `osv-scanner.toml`.
 
-#### opentelemetry-api 1.43.0
-
-GHSA-xcq7-p3pf-p88h (CVE-2026-114603): `TraceState.from_header` parses an
-inbound W3C `tracestate` header in quadratic time. It is fixed in 1.45.1, but
-every google-adk release caps `opentelemetry-api<=1.44`, and semgrep (a
-security-scan tool) pins `~=1.37.0`.
-
-- **Exposure**: Semantica never imports opentelemetry, its google-adk
-  integration runs no HTTP server, and the semgrep CLI handles no inbound
-  requests, so no inbound `tracestate` header is parsed.
-- **Revisit**: when google-adk allows 1.45.1. Accepted until 2027-01-23 in
-  `osv-scanner.toml` and in `IGNORED_VULN_IDS` in
-  `.github/workflows/security-scan.yml`.
+There are none at the moment.
 
 ## Best Practices for Users
 
