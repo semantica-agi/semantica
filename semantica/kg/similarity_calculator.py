@@ -389,8 +389,9 @@ class SimilarityCalculator:
     def _batch_cosine_similarity(self, embedding_matrix: np.ndarray, query_vec: np.ndarray) -> np.ndarray:
         """Calculate cosine similarities for batch of embeddings."""
         # Normalize vectors
-        normalized_embeddings = embedding_matrix / np.linalg.norm(embedding_matrix, axis=1, keepdims=True)
-        normalized_query = query_vec / np.linalg.norm(query_vec)
+        norms = np.linalg.norm(embedding_matrix, axis=1, keepdims=True)
+        normalized_embeddings = embedding_matrix / np.where(norms == 0, 1, norms)
+        normalized_query = self._normalize_vector(query_vec)
         
         # Handle zero vectors
         normalized_embeddings = np.nan_to_num(normalized_embeddings)
@@ -419,7 +420,8 @@ class SimilarityCalculator:
     def _pairwise_cosine_similarity(self, embedding_matrix: np.ndarray) -> np.ndarray:
         """Calculate pairwise cosine similarity matrix."""
         # Normalize vectors
-        normalized = embedding_matrix / np.linalg.norm(embedding_matrix, axis=1, keepdims=True)
+        norms = np.linalg.norm(embedding_matrix, axis=1, keepdims=True)
+        normalized = embedding_matrix / np.where(norms == 0, 1, norms)
         normalized = np.nan_to_num(normalized)
         
         # Calculate similarity matrix
