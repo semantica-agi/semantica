@@ -103,11 +103,12 @@ class VersionManager:
         ) or NamespaceManager(**self.config)
         self.versions: Dict[str, OntologyVersion] = {}
         self.latest_version: Optional[str] = None
-        # First non-versioned base URI we saw from create_version(). Used as
-        # the stable source for subsequent version suffixes so that reusing
-        # the same ontology dict across calls does not nest the IRI
-        # (e.g. .../v1.0/v2.0 instead of .../v2.0 -- issue #2333).
-        self._base_uri: Optional[str] = None
+        # Versioned IRI to the unversioned base it was generated from. A
+        # caller that reuses an ontology dict hands back one of these
+        # versioned IRIs, so the next call resolves to the same base instead
+        # of nesting (issue #2333). Keyed per IRI so one manager can serve
+        # several ontologies without mixing their bases.
+        self._iri_bases: Dict[str, str] = {}
 
     def create_version(
         self, version: str, ontology: Dict[str, Any], **options
@@ -136,18 +137,18 @@ class VersionManager:
             self.progress_tracker.update_tracking(
                 tracking_id, message="Generating versioned IRI..."
             )
-            # Pick a stable base: prefer the first unversioned base URI we
-            # have seen for this manager; fall back to the dict's current
-            # URI; fall back to the configured namespace base.
+            # Resolve a reused, already versioned dict URI back to the base
+            # this manager generated it from. An unknown URI is taken as
+            # given and has any trailing version segment stripped in
+            # _generate_versioned_iri().
+            dict_uri = ontology.get("uri")
             base_uri = (
-                self._base_uri
-                or ontology.get("uri")
-                or self.namespace_manager.get_base_uri()
-            )
-            # Remember the unversioned form so future calls do not nest.
-            if self._base_uri is None:
-                self._base_uri = _VERSION_SUFFIX_RE.sub("", base_uri.rstrip("/"))
+                self._iri_bases.get(dict_uri) if dict_uri else None
+            ) or dict_uri or self.namespace_manager.get_base_uri()
             versioned_iri = self._generate_versioned_iri(base_uri, version)
+            # Remember the base behind this IRI so a reused dict does not
+            # nest, and so another ontology keeps its own base.
+            self._iri_bases[versioned_iri] = base_uri.rstrip("/")
 
             # Create version record
             self.progress_tracker.update_tracking(

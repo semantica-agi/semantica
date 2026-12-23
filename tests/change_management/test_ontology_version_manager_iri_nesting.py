@@ -102,5 +102,25 @@ class TestVersionManagerIRINesting(unittest.TestCase):
         )
 
 
+    def test_create_version_keeps_each_ontology_base(self):
+        """Two ontologies on one manager must not share a base URI."""
+        manager = VersionManager()
+        first_ontology = {"uri": "https://a.example/onto", "classes": []}
+        second_ontology = {"uri": "https://b.example/onto", "classes": []}
+
+        manager.create_version("1.0", first_ontology)
+        second = manager.create_version("2.0", second_ontology)
+        third = manager.create_version("3.0", first_ontology)
+
+        self.assertEqual(
+            second.ontology_iri,
+            "https://b.example/onto/v2.0",
+        )
+        self.assertEqual(
+            third.ontology_iri,
+            "https://a.example/onto/v3.0",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
