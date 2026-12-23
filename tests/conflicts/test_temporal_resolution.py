@@ -124,7 +124,7 @@ def host_time_zone_tokyo(monkeypatch):
 
 
 def test_most_recent_reads_a_datetime_without_offset_as_utc(host_time_zone_tokyo):
-    """A datetime whose tzinfo gives no offset is read as UTC, not as host local time."""
+    """A datetime whose tzinfo gives no offset is read as UTC, not host local time."""
     conflict = Conflict(
         conflict_id="c_no_offset",
         conflict_type=ConflictType.VALUE_CONFLICT,
