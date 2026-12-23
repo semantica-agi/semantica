@@ -149,6 +149,7 @@ if TYPE_CHECKING:
         Dynamics365Data,
         Dynamics365Ingestor,
     )
+    from .ohi_ingestor import OhiIngestor
     from .powerbi_ingestor import (
         PowerBIConnector,
         PowerBIData,
@@ -249,6 +250,8 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     # Ontology ingestion
     "OntologyIngestor": (".ontology_ingestor", "OntologyIngestor"),
     "OntologyData": (".ontology_ingestor", "OntologyData"),
+    # OHI catalog ingestion
+    "OhiIngestor": (".ohi_ingestor", "OhiIngestor"),
     # Snowflake ingestion
     "SnowflakeIngestor": (".snowflake_ingestor", "SnowflakeIngestor"),
     "SnowflakeData": (".snowflake_ingestor", "SnowflakeData"),
@@ -375,6 +378,10 @@ _OPTIONAL_DEPENDENCY_MESSAGES = {
         "Apache Airflow ingestion requires optional dependency 'requests'. "
         "Install it with: "
         'pip install \"semantica[ingest-airflow]\"'
+    ),
+    ".ohi_ingestor": (
+        "OHI ingestion requires optional dependency 'ohi-sdk'. "
+        "Install it with: pip install 'semantica[ingest-ohi]'"
     ),
     ".tableau_ingestor": (
         "Tableau ingestion requires optional dependency 'tableauserverclient'. "
@@ -610,6 +617,8 @@ __all__ = [
     # Ontology ingestion
     "OntologyIngestor",
     "OntologyData",
+    # OHI catalog ingestion
+    "OhiIngestor",
     # Snowflake ingestion
     "SnowflakeIngestor",
     "SnowflakeData",

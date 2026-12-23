@@ -53,6 +53,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from ..utils.rdf_safety import reject_sparql_service
 from .reasoner import Reasoner, Rule
 
 
@@ -728,6 +729,13 @@ class SPARQLReasoner:
         inferred_triples = 0
         if self.enable_inference and self.reasoner.rules:
             inferred_triples = self._materialize_inference(graph)
+
+        # rdflib evaluates SERVICE by fetching the IRI itself, with no SSRF
+        # filtering; refuse federated queries on this local fallback graph.
+        try:
+            reject_sparql_service(query)
+        except ValueError as e:
+            raise ValidationError(str(e)) from e
 
         try:
             raw_result = graph.query(query)

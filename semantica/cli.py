@@ -1227,14 +1227,18 @@ def init_cmd(cli_ctx: CLIContext, force: bool) -> None:
             "vector_store": {"backend": vector_backend},
         }
 
-        if llm_provider != "none":
+        unexported_key_var: Optional[str] = None
+        if llm_provider == "ollama":
+            cfg["llm_provider"] = {"provider": llm_provider}
+        elif llm_provider != "none":
             env_var = f"{llm_provider.upper()}_API_KEY"
             existing = os.environ.get(env_var, "")
             prompt_str = f"  {env_var}" + (f" [{existing[:8]}…]" if existing else "")
             key = click.prompt(prompt_str, default=existing, hide_input=True, show_default=False)
-            if key:
-                cfg["llm"] = {"provider": llm_provider, "api_key_env": env_var}
-                os.environ[env_var] = key
+            cfg["llm_provider"] = {"provider": llm_provider, "api_key_env": env_var}
+            # The key is deliberately not written to the config file.
+            if not key or key != existing:
+                unexported_key_var = env_var
 
         config_dir.mkdir(parents=True, exist_ok=True)
         with config_file.open("w", encoding="utf-8") as fh:
@@ -1242,6 +1246,12 @@ def init_cmd(cli_ctx: CLIContext, force: bool) -> None:
 
         console.print()
         _ok(cli_ctx, f"Config written to {config_file}")
+        if unexported_key_var:
+            _warn(
+                cli_ctx,
+                f"{unexported_key_var} is not saved to the config file. "
+                "Set it in your environment.",
+            )
         _info(cli_ctx, "Run 'semantica doctor' to verify your setup.")
 
     _run_with_error_handling(_action)

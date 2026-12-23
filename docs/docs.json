@@ -116,7 +116,8 @@
               "integrations/cassandra",
               "integrations/powerbi",
               "integrations/servicenow",
-              "integrations/looker"
+              "integrations/looker",
+              "integrations/ohi"
             ]
           },
           {
