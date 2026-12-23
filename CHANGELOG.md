@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The remaining config modules load `.toml` files with stdlib `tomllib`** (#2107)
   - `ConflictsConfig`, `DeduplicationConfig`, `EmbeddingsConfig`, `ExportConfig`, `IngestConfig`, `KGConfig`, `NormalizeConfig`, `OntologyConfig`, `ParseConfig` and `SplitConfig` loaded `.toml` with the third-party `toml` package (TOML 0.5) from a text file, then unwrapped their own section. `semantic_extract.config.Config` merged the whole document. All eleven now use stdlib `tomllib` (TOML 1.0) from a binary file, matching `graph_store`, `triplet_store`, `vector_store` and `visualization`. Section handling is unchanged. A file that uses TOML 1.0 syntax now loads; a file that depended on a `toml` 0.5 quirk can be rejected. `toml` stays a core dependency.
 
+- **CSV parsing reads Excel `CSV UTF-8` files and counts row windows as data rows** by @kartsan03
+  - `CSVParser.parse()` and `SeedDataManager.load_from_csv()` default to `utf-8-sig` when no encoding is passed, so the byte order mark Excel and LibreOffice write no longer breaks the first header (`row["name"]` used to raise `KeyError`). A file without a BOM reads as before, and an explicit `encoding=` is used as passed
+  - With `has_header=False`, `skip_rows` and `max_rows` now count data rows like the header mode does: on a 15-row file `skip_rows=3` returns `row_03 ... row_14`, and `max_rows=5` returns 5 rows. `max_rows=0` returns no rows, where it used to mean no limit
+  - With `has_header=False`, a row wider than the first one now adds `Column_N` names for its extra fields instead of dropping them, so every row keeps all of its values
+
 ### Fixed
 
 - **soupsieve 2.9.2 → 4.1.1 and tornado 6.6 → 6.6.1 clear the remaining audit advisories** (supersedes #2257, #2260; fixes #2251): soupsieve 4.0.0 fixes CVE-2026-126190 and 2.10.0 fixes CVE-2026-126192, and every soupsieve 4.x release declares `requires-python >=3.11.5`, so the project floor moves with the bump. Only the two packages and the two pre-3.11 backports (`async-timeout`, `tomli`) change in `requirements-ci.txt`, and `uv.lock` is regenerated from the same target.
