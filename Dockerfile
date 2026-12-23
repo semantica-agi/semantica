@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:26-alpine@sha256:2d984a15c9b54fd0aeb608b8e0d0d83529eb34d2966db27a1fb4f1edc3d298a3 AS frontend-builder
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS frontend-builder
 
 WORKDIR /app
 COPY explorer/package*.json ./explorer/
@@ -54,6 +54,13 @@ WORKDIR /app
 # - #6201: libzstd1 (fixed in 1.5.7+dfsg-1+deb13u1) for CVE-2026-124851
 #   (decompressed output can leak up to 64 KiB of an internal buffer left
 #   over from earlier decompressions on the same context).
+# - #6202-#6203: libc6 and libc-bin (one source package, fixed in
+#   2.41-12+deb13u6) for CVE-2026-136270 (privilege escalation in AT_SECURE
+#   programs via the OUTPUT_CHARSET environment variable).
+# - #6204-#6205: passwd and login.defs (shadow source package, fixed in
+#   1:4.17.5-0+deb13u1) for CVE-2026-150246 (local privilege escalation via a
+#   --prefix symlink race). The app runs as the unprivileged `semantica` user
+#   with a nologin shell, but patching clears the alerts.
 #
 # --only-upgrade scopes this to just the named packages instead of a
 # blanket `apt-get upgrade` (terrascan AC_DOCKER_0052 - that breaks build
@@ -86,6 +93,10 @@ RUN apt-get update \
         libapt-pkg7.0 \
         zlib1g \
         libzstd1 \
+        libc6 \
+        libc-bin \
+        passwd \
+        login.defs \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system semantica \
