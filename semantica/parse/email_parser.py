@@ -41,6 +41,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
+from ..utils._mime import attachment_bytes, is_attachment, walk_parts
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
@@ -273,25 +274,30 @@ class EmailParser:
 
         # Process MIME message
         if email_message.is_multipart():
-            for part in email_message.walk():
+            for part, attached in walk_parts(email_message):
                 content_type = part.get_content_type()
-                content_disposition = part.get("Content-Disposition", "")
 
-                # Check if it's an attachment
-                if "attachment" in content_disposition and extract_attachments:
-                    attachment = self._extract_attachment(part)
-                    if attachment:
-                        body.attachments.append(attachment)
+                # Attachment parts never become the message body
+                if is_attachment(part):
+                    if extract_attachments:
+                        attachment = self._extract_attachment(part)
+                        if attachment:
+                            body.attachments.append(attachment)
+                    continue
 
-                # Extract text content
-                elif content_type == "text/plain":
+                # Nor does the text of an attached message
+                if attached:
+                    continue
+
+                # Extract text content without letting later inline parts overwrite it
+                if content_type == "text/plain" and body.text is None:
                     payload = part.get_payload(decode=True)
                     if payload:
                         charset = part.get_content_charset() or "utf-8"
                         body.text = payload.decode(charset, errors="ignore")
 
-                # Extract HTML content
-                elif content_type == "text/html":
+                # Extract HTML content without letting later inline parts overwrite it
+                elif content_type == "text/html" and body.html is None:
                     payload = part.get_payload(decode=True)
                     if payload:
                         charset = part.get_content_charset() or "utf-8"
@@ -330,7 +336,7 @@ class EmailParser:
                 else:
                     decoded_filename += part_bytes
 
-            payload = part.get_payload(decode=True)
+            payload = attachment_bytes(part)
 
             return {
                 "filename": decoded_filename,
