@@ -158,6 +158,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **CI and maintenance**: the full test suite runs on pull requests, with known failures under strict xfail (#1858, #1870), and the `open_ontologies` integration tests now run in CI (#1666). Also: Dependabot groups the Explorer's npm updates (#1768); action pins are updated and verified with exact-version comments (#1949, #2064); scheduled security-scan reporting moved into its own least-privilege job (#2063); `requirements-ci.txt` installs without pip's resolver (#2092); Mintlify is pinned in the docs deploy (#2187); the build job is pinned to `ubuntu-24.04` for Playwright (#2282); and Python 3.10 leftovers were removed after the floor change (#2104, #2105)
 
+- **CSV parsing reads Excel `CSV UTF-8` files and counts row windows as data rows** by @kartsan03
+  - `CSVParser.parse()` and `SeedDataManager.load_from_csv()` default to `utf-8-sig` when no encoding is passed, so the byte order mark Excel and LibreOffice write no longer breaks the first header (`row["name"]` used to raise `KeyError`). A file without a BOM reads as before, and an explicit `encoding=` is used as passed
+  - With `has_header=False`, `skip_rows` and `max_rows` now count data rows like the header mode does: on a 15-row file `skip_rows=3` returns `row_03 ... row_14`, and `max_rows=5` returns 5 rows. `max_rows=0` returns no rows, where it used to mean no limit
+  - With `has_header=False`, a row wider than the first one now adds `Column_N` names for its extra fields instead of dropping them, so every row keeps all of its values
+
 ### Fixed
 
 - **Qdrant backend: `count()` and `update_vectors()` raised `NotImplementedError`, and a new process could not read an existing collection** (fixes #2334) by @giovannimanzoni
