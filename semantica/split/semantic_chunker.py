@@ -31,7 +31,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..utils.exceptions import ProcessingError
+from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.helpers import safe_import
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
@@ -60,15 +60,35 @@ class SemanticChunker:
         Args:
             **config: Configuration options:
                 - model: spaCy model name (default: "en_core_web_sm")
-                - chunk_size: Target chunk size in characters
-                - chunk_overlap: Overlap between chunks
+                - chunk_size: Maximum chunk size in characters (default: 1000).
+                  Only a single sentence or paragraph longer than this can
+                  produce a larger chunk.
+                - chunk_overlap: Maximum characters repeated from the end of the
+                  previous chunk; reduced when the next chunk would otherwise
+                  exceed chunk_size. Must be less than chunk_size (default: 200,
+                  or chunk_size // 5 when chunk_size is 200 or less).
                 - language: Language code
+
+        Raises:
+            ValidationError: If chunk_size is not positive, or chunk_overlap is
+                negative or not less than chunk_size.
         """
         self.logger = get_logger("semantic_chunker")
         self.config = config
 
         self.chunk_size = config.get("chunk_size", 1000)
-        self.chunk_overlap = config.get("chunk_overlap", 200)
+        self.chunk_overlap = config.get("chunk_overlap")
+        if self.chunk_overlap is None:
+            # The usual default of 200 is not a valid overlap for small chunks.
+            self.chunk_overlap = 200 if self.chunk_size > 200 else self.chunk_size // 5
+
+        if self.chunk_size <= 0:
+            raise ValidationError("chunk_size must be positive")
+        if self.chunk_overlap < 0:
+            raise ValidationError("chunk_overlap must be non-negative")
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValidationError("chunk_overlap must be less than chunk_size")
+
         self.language = config.get("language", "en")
         self.progress_tracker = get_progress_tracker()
         # Ensure progress tracker is enabled
@@ -207,7 +227,12 @@ class SemanticChunker:
         spans: List[Tuple[int, int]],
         metadata_fn: Any,
     ) -> List[Chunk]:
-        """Group contiguous (start, end) spans up to chunk_size with overlap."""
+        """
+        Group contiguous (start, end) spans up to chunk_size with overlap.
+
+        The overlap is trimmed so that it fits in chunk_size together with the
+        incoming span. Only a single span longer than chunk_size can exceed it.
+        """
         chunks: List[Chunk] = []
         group_start: Optional[int] = None
         group_end = 0
@@ -235,8 +260,12 @@ class SemanticChunker:
             else:
                 emitted_start, emitted_end = emit_chunk(group_start, group_end)
                 if self.chunk_overlap > 0 and emitted_start < emitted_end:
+                    # The incoming span did not fit after emitted_start, so
+                    # span_end - chunk_size is always past it: the overlap can
+                    # never repeat the whole previous chunk.
                     overlap_start = max(
-                        emitted_start, emitted_end - self.chunk_overlap
+                        emitted_end - self.chunk_overlap,
+                        span_end - self.chunk_size,
                     )
                     overlap_start, _ = self._strip_span(
                         text, overlap_start, emitted_end
