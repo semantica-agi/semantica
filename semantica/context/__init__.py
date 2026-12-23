@@ -180,6 +180,12 @@ from .policy_engine import PolicyEngine
 from .registry import MethodRegistry, method_registry
 from .truth_maintenance_filter import TruthMaintenanceContextFilter
 from .truth_snapshot_provider import TruthSnapshotProvider
+from .withdrawal_check import (
+    RestoreRefusedError,
+    RestoreUncertainError,
+    SourceVersion,
+    WithdrawalPolicy,
+)
 
 __all__ = [
     # High-level interface
@@ -198,6 +204,11 @@ __all__ = [
     "RetrievedContext",
     "TemporalGraphRetriever",
     "TruthMaintenanceContextFilter",
+    # Snapshot withdrawal admission
+    "WithdrawalPolicy",
+    "SourceVersion",
+    "RestoreRefusedError",
+    "RestoreUncertainError",
     # Grounded context consistency
     "ContextArtifactIndex",
     "GroundedContextAssembler",

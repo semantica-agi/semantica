@@ -213,6 +213,21 @@ class TestSimilarityCalculator:
         single_embedding = {"node1": [1.0, 0.0]}
         similarities = self.calculator.pairwise_similarity(single_embedding)
         assert similarities == {}
+
+    def test_pairwise_correlation_similarity_constant_vector_returns_zero(self):
+        """Test pairwise correlation returns 0.0 instead of NaN for constant vectors."""
+        embeddings = {
+            "const": [1.0, 1.0, 1.0],
+            "inc": [1.0, 2.0, 3.0],
+            "scaled": [2.0, 4.0, 6.0],
+        }
+        similarities = self.calculator.pairwise_similarity(
+            embeddings, method="correlation"
+        )
+
+        assert similarities[("const", "inc")] == 0.0
+        assert similarities[("const", "scaled")] == 0.0
+        assert abs(similarities[("inc", "scaled")] - 1.0) < 1e-10
     
     def test_find_most_similar(self):
         """Test finding most similar nodes."""

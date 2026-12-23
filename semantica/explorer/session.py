@@ -69,9 +69,25 @@ class GraphSession:
         self.rebuild_search_index()
 
     @classmethod
-    def from_file(cls, path: str) -> "GraphSession":
+    def from_file(
+        cls,
+        path: str,
+        *,
+        check_withdrawals: bool = False,
+        provenance_store: Optional[Any] = None,
+    ) -> "GraphSession":
+        """Load a session graph, optionally screening withdrawn source versions.
+
+        ``check_withdrawals`` and ``provenance_store`` are forwarded to
+        :meth:`ContextGraph.load_from_file`; both default to the existing
+        behaviour.  A refusal raises before a session is constructed.
+        """
         graph = ContextGraph()
-        graph.load_from_file(path)
+        graph.load_from_file(
+            path,
+            check_withdrawals=check_withdrawals,
+            provenance_store=provenance_store,
+        )
         return cls(graph)
 
     @staticmethod

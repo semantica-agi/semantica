@@ -33,6 +33,7 @@ Author: Semantica Contributors
 License: MIT
 """
 
+import uuid
 from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
@@ -51,8 +52,13 @@ try:
         Filter,
         MatchAny,
         MatchValue,
+        OverwritePayloadOperation,
         PointStruct,
+        PointVectors,
         Range,
+        SetPayload,
+        UpdateVectors,
+        UpdateVectorsOperation,
         VectorParams,
     )
 
@@ -63,6 +69,11 @@ except (ImportError, OSError):
     Distance = None
     VectorParams = None
     PointStruct = None
+    PointVectors = None
+    UpdateVectors = None
+    UpdateVectorsOperation = None
+    SetPayload = None
+    OverwritePayloadOperation = None
     Filter = None
     FieldCondition = None
     MatchAny = None
@@ -402,19 +413,75 @@ class QdrantStore:
         facade can read/write without an explicit create_collection() call.
         Reuses the existing collection if a previous process created it.
         """
-        # ``collection_name`` is the option the VectorStore facade and the
-        # docs pass through; accept the legacy ``collection`` spelling too.
-        name = (
-            self.config.get("collection_name")
-            or self.config.get("collection")
-            or "semantica_default"
-        )
+        name = self._configured_collection_name()
         try:
             self.create_collection(name, vector_size=dim)
         except ProcessingError:
             self.get_collection(name)
         self.logger.info(f"Auto-initialized Qdrant collection '{name}' (dim={dim})")
         return self.collection
+
+    def _configured_collection_name(self) -> str:
+        """Name of the collection this store reads and writes."""
+        # ``collection_name`` is the option the VectorStore facade and the
+        # docs pass through; accept the legacy ``collection`` spelling too.
+        return (
+            self.config.get("collection_name")
+            or self.config.get("collection")
+            or "semantica_default"
+        )
+
+    def _attach_existing_collection(self) -> bool:
+        """Attach the configured collection if it already exists on the server.
+
+        Writes and searches attach the collection lazily through
+        _ensure_default_collection(), but reads did not: a new process that
+        opened an existing collection got None from get_vector() and an
+        error from iter_all() until it had searched or written once. Reads
+        call this instead. Unlike _ensure_default_collection() it never
+        creates a collection, so a read cannot leave an empty one behind.
+
+        Returns:
+            True when a collection is attached, False when the configured
+            collection does not exist or cannot be reached.
+        """
+        if self.collection is not None:
+            return True
+        if not QDRANT_AVAILABLE:
+            return False
+        try:
+            self.get_collection(self._configured_collection_name())
+        except ProcessingError as e:
+            self.logger.debug(f"Qdrant collection not attached: {e}")
+            return False
+        return self.collection is not None
+
+    @staticmethod
+    def _point_key(point_id: Any) -> Optional[Union[str, int]]:
+        """Canonical form of a point ID, or None if Qdrant cannot hold it.
+
+        Qdrant point IDs are unsigned 64-bit integers or UUIDs, and the
+        server returns UUIDs in canonical lower-case form, so a caller's
+        upper-case UUID would otherwise never match the ID the server echoes
+        back. Results from iter_all()/iter_vectors() carry every ID as a
+        string, so an integer point 1 comes back as ``"1"``. An ASCII decimal
+        string of at most 20 digits below 2**64 therefore maps back to that
+        integer. A longer digit string is not an integer ID and falls through
+        to the UUID parse, where a 32-digit one is still valid UUID hex.
+        """
+        if isinstance(point_id, bool):
+            return None
+        if isinstance(point_id, (int, np.integer)):
+            return int(point_id) if point_id >= 0 else None
+        text = str(point_id)
+        if text.isascii() and text.isdigit() and len(text) <= 20:
+            value = int(text)
+            if value < 2**64:
+                return value
+        try:
+            return str(uuid.UUID(text))
+        except ValueError:
+            return None
 
     def insert_vectors(
         self,
@@ -542,7 +609,7 @@ class QdrantStore:
 
     def get_vector(self, vector_id: str) -> Optional[np.ndarray]:
         """Get vector by ID."""
-        if self.collection is None or not QDRANT_AVAILABLE:
+        if not QDRANT_AVAILABLE or not self._attach_existing_collection():
             return None
         
         try:
@@ -561,7 +628,7 @@ class QdrantStore:
 
     def get_metadata(self, vector_id: str) -> Optional[Dict[str, Any]]:
         """Get metadata by ID."""
-        if self.collection is None or not QDRANT_AVAILABLE:
+        if not QDRANT_AVAILABLE or not self._attach_existing_collection():
             return None
             
         try:
@@ -591,7 +658,11 @@ class QdrantStore:
         Returns:
             List of matching result dicts with 'id', 'metadata', and 'vector'
         """
-        if self.collection is None or self.client is None or not QDRANT_AVAILABLE:
+        if (
+            not QDRANT_AVAILABLE
+            or not self._attach_existing_collection()
+            or self.client is None
+        ):
             return []
 
         conditions = []
@@ -661,7 +732,11 @@ class QdrantStore:
             ProcessingError: If the collection or client is not initialized, or
                 if the cursor stops advancing before the scan completes.
         """
-        if self.collection is None or self.client is None or not QDRANT_AVAILABLE:
+        if (
+            not QDRANT_AVAILABLE
+            or not self._attach_existing_collection()
+            or self.client is None
+        ):
             raise ProcessingError(
                 "Collection not initialized. Call create_collection() or get_collection() first."
             )
@@ -697,6 +772,187 @@ class QdrantStore:
                 )
             last_offset = next_offset
 
+    def count(self) -> int:
+        """
+        Return the exact number of points in the collection.
+
+        Backs VectorStore.count(), which VectorManager statistics and
+        maintenance depend on. Uses Qdrant's exact count rather than the
+        approximate ``points_count`` that get_stats() reports.
+
+        Returns:
+            Number of points stored in the collection
+
+        Raises:
+            ProcessingError: If the collection does not exist or cannot be
+                reached, or if the count request fails. A missing collection
+                is not reported as zero, so an empty store and an
+                unavailable one stay distinguishable.
+        """
+        if (
+            not QDRANT_AVAILABLE
+            or not self._attach_existing_collection()
+            or self.client is None
+        ):
+            raise ProcessingError(
+                "Collection not initialized. Call create_collection() or get_collection() first."
+            )
+
+        try:
+            result = self.client.count(
+                collection_name=self.collection.collection_name, exact=True
+            )
+        except Exception as e:
+            raise ProcessingError(f"Failed to count points: {str(e)}") from e
+        return int(result.count)
+
+    def update(
+        self,
+        ids: List[Union[str, int]],
+        vectors: Optional[Union[List[np.ndarray], np.ndarray]] = None,
+        metadata: Optional[List[Dict[str, Any]]] = None,
+        **options,
+    ) -> List[Union[str, int]]:
+        """
+        Update existing points in place.
+
+        Follows PgVectorStore.update(): only points that already exist are
+        changed. An upsert would create a point for an unknown ID, so the
+        IDs are looked up first and unknown ones are skipped. New vectors go
+        through Qdrant's update_vectors(), which keeps the payload. New
+        metadata replaces the payload, as pgvector replaces its metadata
+        column. A repeated ID is applied once with its last values, the same
+        end state pgvector's row-by-row UPDATE leaves.
+
+        IDs are matched in the form the iteration methods emit them, so the
+        string ``"1"`` from iter_all()/iter_vectors() updates integer point 1.
+
+        Not atomic: all changes go out as one ``batch_update_points()``
+        request (the vector update first, then one payload overwrite per
+        point), but Qdrant has no multi-operation transactions and applies a
+        batch operation by operation. If it fails midway, the operations
+        before the failure stay applied, so an update with both vectors and
+        metadata can leave some points changed and others not. PgVectorStore
+        runs its updates in one database transaction and rolls back instead.
+        Repeating the same call is safe, since every operation sets absolute
+        values.
+
+        Args:
+            ids: Point IDs to update
+            vectors: Optional new vectors, one per ID
+            metadata: Optional new metadata, one per ID
+            **options: Passed to ``batch_update_points()`` (e.g. ``wait``)
+
+        Returns:
+            IDs that matched an existing point, as the caller gave them, in
+            request order and without duplicates. Unknown IDs, and values
+            that cannot be Qdrant point IDs, are omitted. An empty request
+            returns an empty list.
+
+        Raises:
+            ValidationError: If neither vectors nor metadata is given, or a
+                length does not match ``ids``
+            ProcessingError: If the collection does not exist or a Qdrant
+                call fails. A failed batch may be partly applied.
+        """
+        if not ids:
+            return []
+
+        if vectors is None and metadata is None:
+            raise ValidationError(
+                "Either vectors or metadata must be provided for update"
+            )
+
+        if vectors is not None:
+            if isinstance(vectors, np.ndarray):
+                vectors = [vectors[i] for i in range(len(vectors))]
+            if len(vectors) != len(ids):
+                raise ValidationError("Vectors length must match IDs length")
+
+        if metadata is not None and len(metadata) != len(ids):
+            raise ValidationError("Metadata length must match IDs length")
+
+        if (
+            not QDRANT_AVAILABLE
+            or not self._attach_existing_collection()
+            or self.client is None
+        ):
+            raise ProcessingError(
+                "Collection not initialized. Call create_collection() or get_collection() first."
+            )
+
+        keys = [self._point_key(point_id) for point_id in ids]
+        lookup = [key for key in dict.fromkeys(keys) if key is not None]
+        if not lookup:
+            return []
+
+        collection_name = self.collection.collection_name
+        try:
+            records = self.client.retrieve(
+                collection_name=collection_name,
+                ids=lookup,
+                with_payload=False,
+                with_vectors=False,
+            )
+        except Exception as e:
+            raise ProcessingError(
+                f"Failed to look up points for update: {str(e)}"
+            ) from e
+        existing = {self._point_key(rec.id) for rec in records}
+
+        # key -> index of the last request entry for that point
+        latest: Dict[Union[str, int], int] = {}
+        confirmed: List[Union[str, int]] = []
+        for i, (point_id, key) in enumerate(zip(ids, keys)):
+            if key is None or key not in existing:
+                continue
+            if key not in latest:
+                confirmed.append(point_id)
+            latest[key] = i
+
+        if not latest:
+            return []
+
+        try:
+            operations: List[Any] = []
+            if vectors is not None:
+                points = []
+                for key, i in latest.items():
+                    vector = vectors[i]
+                    if isinstance(vector, np.ndarray):
+                        vector = vector.tolist()
+                    points.append(PointVectors(id=key, vector=list(vector)))
+                operations.append(
+                    UpdateVectorsOperation(update_vectors=UpdateVectors(points=points))
+                )
+            if metadata is not None:
+                for key, i in latest.items():
+                    operations.append(
+                        OverwritePayloadOperation(
+                            overwrite_payload=SetPayload(
+                                payload=metadata[i] or {}, points=[key]
+                            )
+                        )
+                    )
+        except Exception as e:
+            raise ProcessingError(f"Failed to update points: {str(e)}") from e
+
+        try:
+            self.client.batch_update_points(
+                collection_name=collection_name,
+                update_operations=operations,
+                **options,
+            )
+        except Exception as e:
+            raise ProcessingError(
+                "Failed to update points: Qdrant applies a batch without a "
+                "transaction, so part of the update may already be applied "
+                f"({str(e)})"
+            ) from e
+
+        self.logger.info(f"Updated {len(confirmed)} of {len(ids)} points")
+        return confirmed
+
     def delete_vectors(
         self, point_ids: List[Union[str, int]], **options
     ) -> Dict[str, Any]:
@@ -710,7 +966,7 @@ class QdrantStore:
         Returns:
             Delete response
         """
-        if self.collection is None:
+        if not self._attach_existing_collection():
             raise ProcessingError(
                 "Collection not initialized. Call create_collection() or get_collection() first."
             )
@@ -722,7 +978,7 @@ class QdrantStore:
         if self.collection is None and collection_name:
             self.get_collection(collection_name)
 
-        if self.collection is None:
+        if not self._attach_existing_collection():
             raise ProcessingError(
                 "Collection not initialized. Call create_collection() or get_collection() first."
             )

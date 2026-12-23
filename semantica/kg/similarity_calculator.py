@@ -436,4 +436,6 @@ class SimilarityCalculator:
     
     def _pairwise_correlation_similarity(self, embedding_matrix: np.ndarray) -> np.ndarray:
         """Calculate pairwise correlation similarity matrix."""
-        return np.corrcoef(embedding_matrix)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            corr_matrix = np.corrcoef(embedding_matrix)
+        return np.nan_to_num(corr_matrix, nan=0.0)

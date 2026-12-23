@@ -47,6 +47,23 @@ from ..utils.types import EntityDict, RelationshipDict
 from ..ingest.ssrf import parse_bool, request_with_ssrf_guard
 
 
+def _merge_entity_dicts(extracted: Dict[str, Any], seed: Dict[str, Any]) -> Dict[str, Any]:
+    """Merge two entity or relationship dicts, seed winning on conflicts.
+
+    A plain ``{**extracted, **seed}`` replaces a nested ``properties`` block
+    wholesale, so every field the seed does not carry is lost. Nested dicts are
+    merged key by key instead.
+    """
+    merged = dict(extracted)
+    for key, value in seed.items():
+        current = merged.get(key)
+        if isinstance(current, dict) and isinstance(value, dict):
+            merged[key] = _merge_entity_dicts(current, value)
+        else:
+            merged[key] = value
+    return merged
+
+
 @dataclass
 class SeedDataSource:
     """
@@ -786,7 +803,7 @@ class SeedDataManager:
                 seed_entity = seed_entities.get(eid, {})
                 extracted_entity = extracted_entities.get(eid, {})
 
-                merged = {**extracted_entity, **seed_entity}
+                merged = _merge_entity_dicts(extracted_entity, seed_entity)
                 integrated["entities"].append(merged)
 
         # Merge relationships
@@ -799,12 +816,21 @@ class SeedDataManager:
             for r in extracted_data.get("relationships", [])
         }
 
-        if merge_strategy == "seed_first":
-            integrated["relationships"] = list(seed_rels.values())
-            for key, rel in extracted_rels.items():
-                if key not in seed_rels:
+        if merge_strategy == "extracted_first":
+            integrated["relationships"] = list(extracted_rels.values())
+            for key, rel in seed_rels.items():
+                if key not in extracted_rels:
                     integrated["relationships"].append(rel)
+        elif merge_strategy == "merge":
+            # Merge properties, seed takes precedence for conflicts
+            for key in {**seed_rels, **extracted_rels}:
+                integrated["relationships"].append(
+                    _merge_entity_dicts(
+                        extracted_rels.get(key, {}), seed_rels.get(key, {})
+                    )
+                )
         else:
+            # seed_first
             integrated["relationships"] = list(seed_rels.values())
             for key, rel in extracted_rels.items():
                 if key not in seed_rels:
