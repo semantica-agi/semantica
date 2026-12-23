@@ -276,10 +276,14 @@ class ConnectivityAnalyzer:
         adjacency = self._build_adjacency(graph)
         bridges = []
 
+        baseline_components = len(self._find_components(adjacency))
+
         # Get all edges
         edges = set()
         for source, targets in adjacency.items():
             for target in targets:
+                if source == target:
+                    continue
                 edge = tuple(sorted([source, target]))
                 edges.add(edge)
 
@@ -287,19 +291,20 @@ class ConnectivityAnalyzer:
         for edge in edges:
             source, target = edge
 
-            # Remove edge temporarily
-            temp_adjacency = {
-                k: [v for v in vs if v != target] for k, vs in adjacency.items()
-            }
+            # Remove only this edge (both directions) temporarily
+            temp_adjacency = {k: list(vs) for k, vs in adjacency.items()}
             temp_adjacency[source] = [
                 v for v in temp_adjacency.get(source, []) if v != target
+            ]
+            temp_adjacency[target] = [
+                v for v in temp_adjacency.get(target, []) if v != source
             ]
 
             # Check connectivity
             components = self._find_components(temp_adjacency)
 
-            # If more components, it's a bridge
-            if len(components) > 1:
+            # If removing the edge increases the component count, it's a bridge
+            if len(components) > baseline_components:
                 bridges.append(edge)
 
         return {
