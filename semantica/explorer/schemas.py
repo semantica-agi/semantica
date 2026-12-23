@@ -217,7 +217,11 @@ class LinkPredictionResponse(BaseModel):
 
 
 class DedupRequest(BaseModel):
-    threshold: float = Field(default=0.8, ge=0.0, le=1.0)
+    # The floor matches the minimum of the Entity Resolution tab's threshold
+    # slider (0.50). Below it nearly every pair of nodes counts as a
+    # "duplicate", so a scan would flag a large share of all n^2 pairs, which
+    # costs memory and is not useful to review.
+    threshold: float = Field(default=0.8, ge=0.5, le=1.0)
 
 
 class DuplicatePair(BaseModel):

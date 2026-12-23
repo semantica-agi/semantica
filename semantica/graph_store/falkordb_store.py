@@ -41,7 +41,7 @@ from typing import Any, Dict, List, Optional, Union
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
-from .query_sanitize import sanitize_identifier
+from .query_sanitize import sanitize_identifier, sanitize_limit
 
 # Optional FalkorDB import
 try:
@@ -443,6 +443,9 @@ class FalkorDBStore:
         Returns:
             List of matching nodes
         """
+        # LIMIT is interpolated into the query string; validate it outside
+        # the try/except so a bad value raises ValidationError.
+        limit = sanitize_limit(limit)
         try:
             graph = self._ensure_graph()
 
@@ -666,6 +669,8 @@ class FalkorDBStore:
         Returns:
             List of matching relationships
         """
+        # See get_nodes: LIMIT is interpolated, so validate it first.
+        limit = sanitize_limit(limit)
         try:
             graph = self._ensure_graph()
             type_filter = f":{sanitize_identifier(rel_type, 'relationship type')}" if rel_type else ""

@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Opt-in withdrawal admission for snapshot restoration** (#2202) by @dragonxia-ctrl
+  - `ContextGraph.load_from_file()` and `GraphSession.from_file()` accept `check_withdrawals=True` and a caller-provided `provenance_store`. The candidate is parsed from the exact bytes that are read and hashed, built off to the side, and screened against withdrawn source versions before the live graph is touched
+  - A withdrawal is an invalidated provenance entry with `entity_type="source_version"`; a version-less withdrawal covers every version of its source, an exact withdrawal covers only that version. A node or edge may declare its binding with `source_document`/`source_version` metadata; otherwise the entity's current entry and archived revisions are all considered, and an ambiguous history is refused instead of trusting the newest entry
+  - `RestoreRefusedError` refuses a withdrawn candidate, an ambiguous candidate revision, a changed input file or a changed provenance revision before publication, leaving the live graph, indexes and retractions intact. The final checks and publication run under the graph lock, and publication installs the screened candidate rather than replaying insertion hooks. `RestoreUncertainError` reports a failure after publication started, without claiming rollback. The existing path and behavior are unchanged when the check is off; JSON snapshots only
+
+- **OHI catalog ontology ingestion** (#2300) by @dragonxia-ctrl
+  - `semantica.ingest.OhiIngestor` loads an ontology published in the [OHI catalog](https://ohi.dev) by reference (`namespace/name` or `namespace/name@version`), restricts downloads to HTTPS artifacts on `api.ohi.dev`, resolves that fixed host through the SSRF guard before the catalog client fetches so a private or loopback answer is refused, and verifies the catalog's byte size and SHA-256 before parsing. The verified artifact URL is the RDF parser's base, so relative identifiers resolve against the catalog, and it is recorded in `source_path` and `metadata`; an RDF without an ontology label falls back to the catalog title instead of the temporary filename
+  - `search()` returns catalog references with release metadata. `max_artifact_bytes` (default 512 MiB) rejects an oversized declared or streamed response, and an injected client works without the optional `ohi-sdk`
+  - Opt-in extra `semantica[ingest-ohi]`; offline tests use a fake client and the live catalog check is opt-in
+
+## [0.8.0] - 2026-12-09
+
+### Added
+
 - `DecisionRecorder` and `AgentContext` gain opt-in `evaluators`/`eval_config` constructor parameters that run `semantica.evals` evaluators (e.g. `decision_scores`) automatically during `record_decision()`, storing `eval_score`/`eval_passed`/`eval_details` in `Decision.metadata`. Fully backward-compatible: omitting `evaluators` leaves recording behavior unchanged. Evaluator failures are logged and never block decision persistence. Both the `graph_store` and `context_graph` `AgentContext` decision backends run the hook.
 - **Trust-tier grading of retrieved context** (#1703, phase 2 of #1557) by @pkupt
   - `ContextRetriever` now grades every retrieved fact on evidence quality and records the tier in `RetrievedContext.metadata["trust_tier"]` (`quarantine` / `bronze` / `silver` / `gold`). Tiers are computed at query time from signals already present in the result — graph node confidence and, when a `provenance_manager` is configured, the number of distinct sources from `get_all_sources` — and are never persisted, so grades stay current as source sets change
@@ -25,6 +39,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `GroundedContextAssembler` builds RAG context from one captured truth-maintenance view: every candidate is validated against that view before ranking, the rendered text and citation footnotes fit `max_context_chars`, and nothing is returned if the source or the registry changed during assembly
   - `TruthSnapshotProvider` captures immutable session or bitemporal read views, and `ContextArtifactIndex` registers summaries and citations with explicit fact and support dependencies and reports which ones were invalidated or became eligible again
   - Opt-in: existing `ContextRetriever.retrieve` and `TruthMaintenanceContextFilter` behavior is unchanged. See `docs/reference/grounded_context.md`
+
+- **Looker ingestor** (#1595, closes #1573) by @SomSamantray
+  - `LookerIngestor` ingests Looks, Dashboards, LookML models with their Explores, Folders and Projects through the official `looker-sdk`, and `export_as_documents()` emits `{"id", "text", "metadata"}` documents ready for `GraphBuilder`
+  - New optional `ingest-looker` extra; `import semantica.ingest` does not load the SDK. See `docs/integrations/looker.md`
+
+- **Cassandra ingestor** (#1627, closes #1576) by @Saket7002
+  - `CassandraIngestor` adds schema discovery and document export behind the new `db-cassandra` extra (`cassandra-driver`). See `docs/integrations/cassandra.md`
+
+- **ServiceNow Table API ingestor** (#1658, closes #1577) by @chiliec
+  - `ServiceNowConnector` authenticates with Basic auth or OAuth2 (`password` or `client_credentials` grant). `ServiceNowIngestor.ingest_table()` pages through the Table API with `sysparm_query`, `sysparm_fields` and `sysparm_display_value`. Every outbound call, including the token exchange, goes through `request_with_ssrf_guard`
+  - New `ingest-servicenow` extra (needs only `requests`). See `docs/integrations/servicenow.md`
+
+- **Tableau connector** (#1694, closes #1571) by @Karunasagar12
+  - `TableauIngestor` provides `ingest_workbooks()`, `ingest_datasources()`, `ingest_fields(datasource_id)` and `export_as_documents()`. `TableauConnector` signs in with a Personal Access Token or a username and password via `tableauserverclient`, and falls back to `TABLEAU_*` environment variables. New `ingest-tableau` extra
+
+- **Microsoft Dynamics 365 connector** (#1695, closes #1570) by @Karunasagar12
+  - `Dynamics365Ingestor` provides `ingest_entity()`, `list_entities()` and `export_as_documents()`, following OData `@odata.nextLink` pagination automatically. `Dynamics365Connector` uses the Azure AD client-credentials flow via MSAL, with `DYNAMICS_*` environment-variable fallbacks, and sends all HTTP through `request_with_ssrf_guard`. New `ingest-dynamics365` extra
+
+- **`MilvusStore` connects by `uri`/`token`** (#1641, refs #1524) by @sakshi04-ui
+  - Optional `uri` and `token` take precedence over host/port, so Milvus Lite, a non-default server URL and Zilliz Cloud are all reachable. `user`/`password` are forwarded on both paths. Existing host/port callers are unchanged
+
+- **Bitemporal truth maintenance** (#1675, closes #1674) by @cxzg007
+  - New `TemporalTruthMaintenanceAdapter` and `TemporalFactSnapshot` in `semantica.reasoning` project bitemporal graph evidence (`valid_from`/`valid_until`, `recorded_at`/`superseded_at`) onto a `TruthMaintenanceSession`. `valid_at` and `known_at` are independent query coordinates, so truth maintenance can express expiry, absorb late corrections without losing the audit trail, and answer historical queries
+  - Methods: `sync`, `advance`, `query_at`, `explain`. Opt-in. See `docs/reference/temporal_truth_maintenance.md`
+
+- **Versioned truth maintenance checkpoints** (#1831, closes #1830) by @cxzg007
+  - `session.to_checkpoint()` and `TruthMaintenanceSession.from_checkpoint(payload)` save a session and resume it in a fresh process, and later assertions and retractions behave exactly as they would have in the original session. The checkpoint is data-only, JSON-compatible and versioned (v1 schema), and restore validates the whole payload. `snapshot()` is unchanged
+
+- **TypeSafe Jev decision provider (experimental)** (#1677, closes #1673) by @csy20
+  - `Jev`, `AsyncJev` and `JevDecisionResult` in `semantica.llms` make typed Choice, Noul and Score decisions through the official `typesafe-sdk` 0.7 clients. Response kinds, labels and score levels are validated against the request. Evidence, policy, fallback, escalation and provenance stay under the caller's control. New `llm-typesafe` extra
+
+- **Rank-first decision search, neighbourhood retrieval and persisted node embeddings** (#1713, refs #1140) by @ponpon76
+  - `find_precedents_by_scenario()` and `find_similar_decisions()` gain two options. `soft_floor` replaces the hard similarity threshold: candidates are ranked and cut by the limit instead. `include_neighbors` attaches up to N adjacent decisions under a `"neighbors"` key, explicit causal links first, then decisions that share entities. Leaving both out keeps the old behaviour and result shape
+  - Node2Vec embeddings now survive `ContextGraph.save_to_file()` / `load_from_file()` (JSON format). Files written before this change load with empty embeddings
+
+- **Opt-in content screening before extraction** (#1718, refs #1383) by @csy20
+  - `GraphBuilder` can screen text before NER, relation and triplet extraction for instruction overrides, credential-disclosure requests and suspicious HTML comments. It uses a standard-library baseline, or custom scanners registered under the `screen` task. Each finding (`ScreeningFinding`: rule id, severity, character span) is annotated or logged; screening never blocks or modifies the input
+  - Off by default; configurable per builder or per build. See `docs/reference/kg.md`
+
+- **Benchmark harness for memory systems (phase 1)** (#1860, closes #1861) by @pkupt
+  - New `semantica.benchmarks` package runs memory and QA systems over the same question sets and scores answers through `semantica.evals`. Loaders: `sample`, HotPotQA, MuSiQue and LoCoMo; no data is downloaded or vendored. Systems: an in-repo BM25 `lexical` baseline, `semantica` (`AgentMemory`), and optional `mem0`, `graphiti` and `cognee` adapters. A missing backend is recorded as a skipped row
+  - `semantica.evals` gains `token_f1` and `normalized_exact_match` evaluators (SQuAD-style answer normalization)
+
+- **Opt-in MCP refresh of persisted graph files** (#1994) by @HengYangDS
+  - With `SEMANTICA_KG_AUTO_RELOAD=true`, both MCP entry points pick up a graph file that another process replaced. Unchanged files reuse the cache, invalid or unstable replacements are refused, and every save checks the revision of the file it loaded. Off by default. Independent writers still need to coordinate
+
+- **`ProvenanceManager.verify_chain()` can check an expected count and head** (#2033, closes #2030) by @pkupt
+  - New optional `expected_count` and `expected_head` arguments. The result gains `head`, `count_matches` and `head_matches`, and `valid` is false when an expectation disagrees, so a store or export pack that lost its tail no longer verifies cleanly. Without the arguments, the only change to the result is the three extra keys
+
+- **Machine-readable standards catalog** (#2066, closes #2024) by @Parth-Jadhav-2004
+  - `standards/catalog.yaml` lists every standard Semantica relies on, with its version, license, maintainer, update cadence, source link and the module that consumes it. Data only; nothing in the package imports it
+
+- **New runnable examples** (#2085, closes #2022; #2128, closes #2023) by @jaikwangg, @abdelhadi703
+  - `examples/fibo-lei/`: validates real GLEIF LEI records offline against SHACL shapes generated from a pinned FIBO slice, using `OntologyIngestor`, `SHACLGenerator` and `run_shacl_validation`
+  - `examples/epcis/`: walks one product through an EPCIS 2.0 event set and writes its product passport as RDF, then parses the Turtle back to check that no link was dropped
 
 ### Changed
 
@@ -44,7 +113,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The remaining config modules load `.toml` files with stdlib `tomllib`** (#2107)
   - `ConflictsConfig`, `DeduplicationConfig`, `EmbeddingsConfig`, `ExportConfig`, `IngestConfig`, `KGConfig`, `NormalizeConfig`, `OntologyConfig`, `ParseConfig` and `SplitConfig` loaded `.toml` with the third-party `toml` package (TOML 0.5) from a text file, then unwrapped their own section. `semantic_extract.config.Config` merged the whole document. All eleven now use stdlib `tomllib` (TOML 1.0) from a binary file, matching `graph_store`, `triplet_store`, `vector_store` and `visualization`. Section handling is unchanged. A file that uses TOML 1.0 syntax now loads; a file that depended on a `toml` 0.5 quirk can be rejected. `toml` stays a core dependency.
 
+- **Breaking: `ImageParser` decodes only allowlisted formats, within file-size and pixel limits** (#2079, part of #2067) by @Sameer6305
+  - **What changed**: every Pillow decode now goes through one checked `_open_image()`. The file is read once, up to `max_file_size` (50 MB by default). The format is detected from the content, not the extension, and the pixel count is checked against `max_pixels` from the header before any decoding; for WebP that check runs before `Image.open`. OCR receives the checked image, not the raw file path
+  - **Who is affected**: PNG, JPEG/MPO, WebP and BMP are accepted by default. **TIFF and GIF must now be enabled through `allowed_formats`**, and EPS is always refused. `preprocess_image()` always writes `<stem>_preprocessed.png`. Rejected input raises `ValidationError`, and an invalid `allowed_formats` / `max_pixels` / `max_file_size` is rejected when the parser is created
+  - **Why**: Pillow advisories that 12.3.0 could not patch (#2067). The limits stay after the move to Pillow 13
+
+- **Default LLM models moved off retired models** (#2289, closes #2288; #2301, refs #2299) by @AyhamJo7
+  - OpenAI (`semantica.llms.OpenAI`, `OpenAIProvider`, the `split_llm` fallback): `gpt-3.5-turbo` → `gpt-4o-mini`. `AnthropicProvider`: `claude-3-sonnet-20240229` → `claude-sonnet-4-6`, now the same as `semantica.llms.Anthropic`. `GeminiProvider` / `semantica.llms.Gemini`: `gemini-pro` → `gemini-3.8-flash`
+  - Only calls that pass no `model=` are affected, and those were failing with a 404 from the provider. Each default is now defined once in `semantica/semantic_extract/providers.py` (`DEFAULT_OPENAI_MODEL`, `DEFAULT_ANTHROPIC_MODEL`, `DEFAULT_GEMINI_MODEL`)
+
+- **`semantica export` offers only the formats it can produce** (#1719, closes #1712) by @pkupt
+  - `export_knowledge_graph` now routes `arrow` and `arangodb`, `parquet` accepts the graph dict the CLI builds, and `owl` is normalized to `owl-xml`. `shacl`, `distance-enriched` and `owl` are removed from the CLI format list (11 formats, down from 14). Use `semantica ontology shacl` for shapes and the Explorer's `POST /api/export/distance-enriched` for the distance matrix
+  - Relationship endpoints from graph backends (`start_node_id`/`end_node_id`, `start_id`/`end_id`) are normalized to `source_id`/`target_id` in one place, `semantica/export/endpoint_names.py`. This stops `ntriples` from dropping relationships and `turtle`/`rdfxml` from writing `ns#None` endpoints
+
+- **`semantica mcp start --transport http` is rejected** (#1743, closes #1739) by @hiro-nikaitou
+  - The MCP server only speaks stdio. With this flag the command printed `MCP server started` and exited 0, while the child process died on an unknown `--port`. It now fails with a clear error
+
+- **`ContextGraph.add_causal_relationship()` reports skipped links and no longer stores duplicates** (#1715, closes #1653; #1921, closes #1873) by @iuiu-py, @raashish1601
+  - It returns `True` when the edge is added. When a decision id is unknown or a node is not a decision, it returns `False` and logs a warning naming the ids; it used to return `None` in both cases. Both MCP servers pass the result on. Adding the same `(source, target, relationship_type)` twice no longer stores a parallel edge
+
+- **Precedent search scores a decision against its own scenario** (#1716) by @iuiu-py
+  - `find_precedents_by_scenario` scored the query against scenario, reasoning and entities together, so a decision's own scenario often scored below the 0.5 default threshold. The scenario is now scored first, and the full-text score counts as a discounted (0.8×) secondary signal, on both the word and the CJK-bigram channels. An exact scenario match scores 1.0. Rankings can change
+
+- **`FileObject.metadata` no longer carries credential-like options** (#1734) by @Sameer6305
+  - `FileIngestor.ingest_file()` used to copy every keyword option into the returned metadata. Keys such as `api_key`, `token`, `password`, `secret_access_key`, `connection_string`, and the Salesforce and Looker secret fields are now dropped (exact name, case-insensitive). Other custom options still reach the metadata
+
+- **Snowflake and Databricks `where=` fragments use the shared SQL validator** (#1696, closes #1697) by @Sameer6305
+  - The semicolon-only check is replaced by the validator the other database ingestors use, and it runs before a connection is opened. Quoted literals and identifiers, including backtick identifiers, are no longer mistaken for SQL syntax. Fragments the old check let through may now raise `ValidationError`
+
+- **`ReteEngine.execute_matches()` returns bound conclusions** (#2234, closes #1670) by @qq2514568380
+  - It returned the rule template (`"Adult(?x)"`) instead of the bound conclusion (`"Adult(John)"`), so it disagreed with `Reasoner.forward_chain()` on the same match. Bindings are now substituted; a binding that cannot be rendered as a string falls back to the template
+
+- **SQL vector stores report which ids an update matched** (#1923, fixes #1909) by @csy20
+  - `SQLiteVecStore.update()` and `PgVectorStore.update()` now return the matched ids, in request order and without duplicates; missing ids are left out. Code that called them directly and expected a bool needs updating. `VectorStore.update_vectors()` still returns `bool` and refreshes its mirror only for confirmed ids, so an SQL `UPDATE` that matched no row no longer writes unconfirmed values on the next `save()`
+
+- **`HybridSearch.search(filter=...)` is a deprecated alias for `metadata_filter`** (#1827, closes #1802) by @maximilianfeix
+  - `filter=` used to disappear into `**options`, so the filter was silently ignored. It is now applied with a `DeprecationWarning`, and passing both `filter` and `metadata_filter` raises `TypeError`
+
+- **Faster decision search on large graphs**
+  - With advanced analytics on, `find_precedents_by_scenario()` builds a degree histogram once per query instead of running a structural scan for every decision. On a 100,920-node graph an exact-scenario query went from 38.9 s to 0.08 s with identical results (#2008) by @careli-tools
+  - `ContextGraph.get_causal_chain()` builds its causal adjacency once per call instead of rescanning every edge for each dequeued decision (#2121, closes #2120) by @Tong-bit-art
+
+- **Test-suite reliability** (test-only changes): optional-dependency tests now skip instead of failing on a core install, and tests that reached the network are stubbed (#1757, #1911, #1963, #2007, #2213, #2219, #1986). Plus test-isolation and assertion fixes: FastAPI 0.141 nested routers (#1838), `extract --mode all` smoke coverage (#1851), `semantic_extract` config leaking between tests (#1931), label-propagation tests now check which algorithm ran (#1939), fastembed fallback skip (#1991), real `Groq`/`OpenAI` imports in the readiness tests (#2015), and GC pauses kept out of the snapshot timing test (#2169)
+
+- **CI and maintenance**: the full test suite runs on pull requests, with known failures under strict xfail (#1858, #1870), and the `open_ontologies` integration tests now run in CI (#1666). Also: Dependabot groups the Explorer's npm updates (#1768); action pins are updated and verified with exact-version comments (#1949, #2064); scheduled security-scan reporting moved into its own least-privilege job (#2063); `requirements-ci.txt` installs without pip's resolver (#2092); Mintlify is pinned in the docs deploy (#2187); the build job is pinned to `ubuntu-24.04` for Playwright (#2282); and Python 3.10 leftovers were removed after the floor change (#2104, #2105)
+
 ### Fixed
+
+- **Qdrant backend: `count()` and `update_vectors()` raised `NotImplementedError`, and a new process could not read an existing collection** (fixes #2334) by @giovannimanzoni
+  - New `QdrantStore.count()` returns Qdrant's exact point count, so `VectorStore.count()` and the `VectorManager` statistics and maintenance built on it work on Qdrant. A collection that does not exist raises instead of reading as empty.
+  - New `QdrantStore.update()` backs `VectorStore.update_vectors()` with the `PgVectorStore.update()` contract: only existing points change (an unknown ID is skipped, not created by an upsert), new vectors keep the payload, new metadata replaces it, and the matched IDs come back in request order. UUIDs match in any letter case, and an integer point ID matches in the string form `iter_all()`/`iter_vectors()` emit (`"1"` updates point 1). All changes are sent as one `batch_update_points()` request. Qdrant has no multi-operation transactions, so a failed batch can leave part of the update applied, and the `ProcessingError` says so (`PgVectorStore.update()` rolls back instead).
+  - `get_vector()`, `get_metadata()`, `filter_by_metadata()`, `iter_all()`, `delete_vectors()` and `get_stats()` attach the configured collection when it already exists. Only writes and searches did before, so a new process got `None` from `get_vector()` for stored points and `Collection not initialized` from `iter_vectors()` until it had searched once. Reads never create a collection.
+  - `scan_vectors()` stays unimplemented on Qdrant by design (#1265): enumeration goes through `iter_all()`. New `tests/vector_store/test_qdrant_count_update_reopen.py`
 
 - **soupsieve 2.9.2 → 4.1.1 and tornado 6.6 → 6.6.1 clear the remaining audit advisories** (supersedes #2257, #2260; fixes #2251): soupsieve 4.0.0 fixes CVE-2026-126190 and 2.10.0 fixes CVE-2026-126192, and every soupsieve 4.x release declares `requires-python >=3.11.5`, so the project floor moves with the bump. Only the two packages and the two pre-3.11 backports (`async-timeout`, `tomli`) change in `requirements-ci.txt`, and `uv.lock` is regenerated from the same target.
 
@@ -190,12 +310,189 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The CLI now resolves its store as: configured `provenance.storage_path`, then `SEMANTICA_PROVENANCE_DB`, then `EXPLORER_PROVENANCE_DB`, then in-memory. The env lookup lives in one place, `semantica.provenance.storage_path_from_env()`, which the Explorer also uses, so the two agree on one database.
   - `ProvenanceManager()` itself still ignores the env vars, so library callers and the module-level trackers keep their explicit or in-memory storage.
 
+- **`AgentContext(vector_store=..., knowledge_graph=...)` raised `ImportError` on a core install** (#1728, closes #1723) by @Chaoqi31 — three constructors built a Node2Vec `NodeEmbedder` even when gensim was missing. They now skip only that embedder, so `ContextGraph(advanced_analytics=True)` keeps its other KG components and `DecisionEmbeddingPipeline` runs without structural embeddings
+- **Explorer `GraphSession` required gensim for Node2Vec** (#2176) by @ShryukGrandhi — it now treats the embedder as optional and remembers the `ImportError` instead of retrying on every access
+- **`AgentMemory.retrieve()` dropped every `VectorStore` hit** (#1736, closes #1724) by @Chaoqi31 — results were built in the wrong branch and looked up by vector-store id instead of memory id, so a memory with no words in common with the query never came back
+- **`ContextGraph.record_decision()` returned an id for a decision it never stored** (#1871, closes #1767) by @dex0shubham — metadata keys such as `valid_from` collided with `add_node()` arguments and the error was swallowed. Reserved keys are now filtered through one set
+- **`ContextGraph.add_decision(Decision(...))` did not index the decision** (#1955, closes #1954) by @KaifAhmad1 — precedent search, insights, influence analysis and causality tracing could not see it until a `to_dict()`/`from_dict()` round trip
+- **Production callers misread `detect_communities()` results** (#1929, closes #1822) by @pkupt — `num_communities` was always 4 (the number of keys in the result wrapper), and context retrieval, decision queries and the embedding pipeline could mistake wrapper keys for community ids
+- **`semantica decision` and `export` failed on the default `memory` graph backend** (#1765, closes #1481) by @dex0shubham — the `memory` backend is now served from `ContextGraph`, and `GraphStore` stays in use for an explicit `--store neo4j`/`falkordb`/etc.
+- **`calculate_pagerank` and the MCP graph-analytics tool failed on a `ContextGraph`** (#1744, closes #1721, #1761) by @pkupt
+- **PageRank node-label and relationship filtering failed on a `ContextGraph`** (#1758, closes #1752, #1760, #1835) by @pkupt — both filter branches raised `'dict' object is not callable`
+- **PageRank scores did not sum to 1 when nodes were dropped** (#1770, closes #1759, #1841) by @pkupt
+- **Label propagation raised on every `ContextGraph`** (#1750, closes #1749) by @pkupt — and with the crash fixed, `node_labels` filtering also works on `ContextNode`s
+- **`detect_communities(method="label_propagation")` silently ran Louvain, and `algorithm="label_propagation"` raised** (#1755, closes #1751) by @pkupt — both arguments now resolve through one handler table
+- **`detect_communities` treated method names case-sensitively and fell back to Louvain silently** (#1930, closes #1925) by @AkshatRaj00 — names are normalized (case, dashes), and an unknown method logs a warning when it falls back
+- **Chunked label propagation accepted invalid `chunk_size` values** (#1938, closes #1928) by @legendteddy — non-positive and non-integer values now raise `ValueError`
+- **`GraphBuilder.build()` dropped `FileObject` sources without a word** (#1951, closes #1840) by @kartsan03 — the README pipeline produced an empty graph. `FileObject.text` is now extracted, and any other unsupported type logs a warning
+- **`SHACLGenerator` emitted `sh:datatype xsd:xsd:string` for ranges that already had the prefix** (#1792, closes #1788) by @pkupt — the datatype constraint could never match, so validation passed silently
+- **Ontology LLM output lost diagnostics and property constraints** (#2183) by @jayshen1031 — `status`, `clarification_questions`, `assumptions`, `required`, `cardinality` and `enum` returned by the provider are now kept
+- **Conflict resolution with `credibility_weighted` and no credibility data** (#2052) by Harsh Raj Singhania — it now falls back to another strategy and records the strategy it actually used
+- **MCP graph summaries reported `edge_count: 0`** (#1745; #1748, refs #1747) by @hiro-nikaitou — `get_graph_summary`, the `semantica://graph/summary` resource and the `semantica-mcp` analytics tool now read `stats()["edge_count"]`
+- **The `semantica-mcp` graph-analytics tool failed on PageRank and reported `community_count: 4` for every graph** (#1753, closes #1747, #1754, #1762) by @pkupt
+- **MCP `retrieve_context` ignored `max_results`** (#1826, closes #1812) by @maximilianfeix — it is accepted as an alias for `top_k`, and `top_k` wins if both are sent
+- **MCP `link_decisions` was not persisted to `SEMANTICA_KG_PATH`** (#1828, closes #1811 by @maximilianfeix; #2039, closes #2038 by @kartsan03) — fixed in the modular server and the stdio `semantica-mcp` server. A link that fails to save is rolled back, and the response reports `persisted`
+- **MCP `abductive_reasoning` rejected plain-string observations and returned non-JSON hypotheses** (#2265, refs #2245) by @tharunsridhar — it also accepts optional `IF ... THEN ...` `rules` and honours `max_hypotheses` above 10
+- **The MCP README listed 18 of 22 tools, and the `export_graph` schema omitted `graphml` and `parquet`** (#1729) by @Sameer6305
+- **`decision query --filter tag:auth` filtered on `uth`** (#1764, closes #1763 by @dex0shubham; #1869, closes #1846 by @wolfgang-aura) — the `tag:` prefix is now removed with `removeprefix`, and an empty `tag:` value is a usage error (exit 2)
+- **`semantica extract` failed with its own default `--mode all`** (#1793, closes #1789) by @pkupt
+- **`semantica changelog` told newer builds to downgrade** (#1933, closes #1845) by @pkupt — versions are now compared under PEP 440
+- **`semantica doctor` ignored `SEMANTICA_VECTOR_BACKEND` and `SEMANTICA_KG_PATH`** (#1934, closes #1818) by @pkupt — it resolves backends in the same order as the MCP runtime
+- **Seven `semantica validate` / `semantica ontology` subcommands raised before doing any work** (#1936, closes #1814) by @pkupt — `validate shacl` now runs on two RDF files (`--strictness` removed), and `ontology validate --shapes` is hidden in favour of `validate shacl`
+- **Seven `semantica kg` subcommands and `validate integrity` never loaded a graph** (#1946, closes #1941) by @pkupt — `kg stats` returned `{}` and `find-path`, `resolve` and `predict` called methods that do not exist
+- **All five `semantica temporal` subcommands crashed on v0.7.0** (#1987, closes #1809) by @charan-rathore — they are remapped onto the current `TemporalGraphQuery` and temporal-reasoning APIs, and `temporal history` table output uses ISO 8601 timestamps (#1997, closes #1988 by @tamurtariq)
+- **`semantica kg find-path` could not resolve numeric ids on integer-keyed graphs** (#2186, closes #2179) by @charan-rathore
+- **`semantica kg query` ignored `--config` and `--store`** (#2297, closes #2271) by @hata33 — `execute_query` now honours the caller's config, so `kg query` and `doctor` agree
+- **`backup create` / `backup sync` missed some partial-backup cases** (#2036, closes #2014 by @ALDRIN121; #2110, closes #2109 by @pkupt; #2129, closes #2122 by @abdelhadi703) — a store whose directory exists but is empty is now reported as skipped. `backup sync` warns and supports `--fail-on-skip`, `--fail-on-skip` also applies to `--dry-run`, and `backup create --dry-run` fails like the real run when there is no store data
+- **Explorer WebSocket returned 403 on a non-default `--port`** (#1919, closes #1257 by @Sameer6305; #1970, closes #1964 by @Roshan1299) — `localhost`/`127.0.0.1` on the configured port are now allowed, and the legacy `semantica.server` uses the same default origins. Explicit `ALLOWED_ORIGINS` / `EXPLORER_CORS_ORIGINS` / `SEMANTICA_CORS_ORIGINS` still take precedence
+- **Explorer accepted `--port 0`** (#1990, closes #1989) by @AlvaroBalbin — it is rejected with a clear argument error
+- **Legacy server `POST /build` never built anything** (#2227, closes #2218) by @Ashish7105 — the `build_knowledge_base` call was commented out, so every request returned `200 {"status": "accepted"}`. The endpoint now runs the build in a thread pool and returns the result, with 422 for a `ProcessingError` and 500 for other errors
+- **Direct `ArrowExporter().export()` lost relationship endpoints** (#1945, closes #1944) by @kartsan03
+- **CSV relationship export wrote empty endpoints for backend-shaped records** (#2017, closes #2013) by @george07-t
+- **LPG export dropped backend-shaped relationships** (#2058, refs #2018) by @kartsan03
+- **RDF, RDF validation and JSON-LD export put backend edges on a single `ns#None` node** (#2177, refs #2018) by @kartsan03
+- **`GraphExporter` (JSON/GraphML/GEXF/DOT), `ArangoAQLExporter` and the Neo4j CSV exporter lost backend relationship endpoints** (#2228, refs #2018) by @kartsan03 — DOT raised `AttributeError`
+- **LPG Cypher left node `id` and `name` unquoted** (#2074, closes #2073) by @kartsan03 — the output did not run for text ids, and numeric ids never matched their relationships. Backslashes are now escaped before apostrophes
+- **Graph, CSV and Arrow exporters ignored nested confidence** (#2057, closes #1796) by @biggdawg320 — `properties["confidence"]` and `metadata["confidence"]` are now read when there is no top-level value
+- **`VectorStore.save()` wrote an empty state for vectors added through the document path** (#1698) by @mayuriphad — FAISS and other backend paths now fill the facade's `vectors`/`metadata` mirror
+- **`VectorStore.update_vectors()` left the mirror stale on backend stores** (#1847, closes #1833) by @drakeo338
+- **Erased vectors came back after `save()`/`load()`** (#1852, closes #1832) by @kartsan03 — `ErasureCoordinator.erase_entity()` now drops erased ids from the `VectorStore` mirror
+- **Concurrent vector deletes and reinserts could leave the mirror and backend out of step** (#1922, closes #1907) by @csy20 — backend mutations, mirror updates, erasure and persistence now share one operation guard
+- **Filtered SQLite vector search returned fewer than `k` results** (#2114, closes #2113) by @kartsan03 — metadata filters are applied before vec0 picks the nearest neighbours
+- **Qdrant and Pinecone ranked Euclidean results farthest first** (#2116, closes #2115) by @kartsan03 — distances map to `1 / (1 + d)`, so higher means closer, as everywhere else
+- **`WeaviateStore` was unusable with `weaviate-client` installed** (#2125) by @tomturing — it imported `QueryReturn`, which no 4.x release provides
+- **`Neo4jStore.execute_query` returned nodes as lists of property keys** (#1735, closes #1727) by @ByronFinn — nodes and relationships are now property dicts with `_labels`/`_type`/`_element_id`, converted recursively. `GraphAnalytics.connected_components` no longer iterates over the response envelope
+- **FalkorDB and Neptune property parameters could overwrite the store's own query parameters** (#2230, closes #2229) by @kartsan03 — a property named `node_id` updated or merged the wrong node. Parameters are now named by position
+- **Blazegraph, RDF4J and Jena rejected or ignored filtered `get_triplets()` calls** (#2172, closes #2171) by @kartsan03 — the conditions are now wrapped in `FILTER(...)`
+- **Triplet stores dropped literal datatype and language in `get_triplets()`** (#2232, closes #2231) by @kartsan03 — so `delete_triplet()` on a returned typed literal succeeded without deleting anything
+- **`FileIngestor.ingest_directory()` hid partial failures** (#1733) by @Sameer6305 — it now emits the new `PartialIngestionWarning` when some files fail. The return type and `fail_fast=True` behaviour are unchanged
+- **`PDFIngestorWithProvenance` and `ParserWithProvenance` imported modules that do not exist** (#1872) by @pkupt
+- **The four `*WithProvenance` LLM wrappers imported modules that do not exist** (#1912) by @pkupt
+- **`import semantica.ingest` and three ingestors failed without beautifulsoup4** (#2041, closes #2040) by @dex0shubham
+- **Six ingestors were missing from `semantica.ingest`** (#2250, closes #2249) by @dex0shubham — the package-level imports their docstrings document, such as `DuckDBIngestor`, `ElasticIngestor` and `MongoIngestor`, now work
+- **The public API ingestor's XML parse-error handler could never fire** (#2223, closes #2222) by @dex0shubham
+- **`PDFParser.extract_text()` / `extract_tables()` failed on every PDF when `pages` was omitted** (#2215, closes #2214) by @dex0shubham
+- **`MediaParser.parse_media()` raised `AttributeError` for every file** (#2081, closes #2078) by @kartsan03
+- **`DOCXParser` dropped text inside text boxes** (#2127 by @tomturing; #2147, closes #2145 by @Rahul-cs50; #2146, closes #2144 by @ydnmu) — text boxes are read once each, in document order, with nesting and alternate content handled and edge tabs and line breaks kept
+- **`ProviderPool` reused a provider after its API credential changed** (#1665, closes #1664) by @Sameer6305 — the effective credential is now part of the cache key, and provider creation is thread-safe
+- **Lazy NLP and embedder model caches were not thread-safe** (#1714) by @Sameer6305
+- **`LiteLLM` raised on a per-call `model=`** (#2084, closes #2056) by @jaikwangg — the per-call value now overrides the constructor model
+- **LLM provenance missed token counts** (#2010 and #2241, closes #1984) by @kartsan03 — `LiteLLM` usage returned as a dict is now read, and `generate_structured()` / `generate_typed()` record `prompt_tokens`, `completion_tokens`, `total_tokens` and LiteLLM's `total_cost`. Structured results come back as `ResponseDict` / `ResponseList`, which behave like a plain dict and list
+- **A failed LLM generation left no provenance entry** (#2016, refs #1984) by @kartsan03 — the four `*WithProvenance` wrappers record the failure (`error`, latency, timings, options) and re-raise the original exception
+- **`EmbeddingGenerator` ignored top-level `method` / `model_name`** (#1824, closes #1808) by @maximilianfeix — they are forwarded to `TextEmbedder`, and a `text={...}` config still takes precedence
+- **`TextEmbedder.get_model_info()` named a model that was not loaded** (#2165, closes #2164) by @dex0shubham
+- **`langdetect` was not declared, so `LanguageDetector` always used its fallback** (#1823, closes #1807) by @maximilianfeix — new `nlp-langdetect` extra, included in `[all]`
+- **`CurrencyNormalizer` ignored magnitude suffixes** (#1854, closes #1839; #1862, closes #1856) by @afeefaa333 — `"$5M"` and `"$5MM"` parsed as 5. K/M/B/MM are now applied
+- **`normalize_precision` dropped the sign, hung on `inf`, and returned `-0.0`** (#2098 by @ShryukGrandhi; #2112, closes #2111 by @pkupt)
+- **`normalize_quantity` turned negative quantities positive** (#2306, closes #2305) by @sakshi04-ui
+- **`TimeZoneNormalizer.convert_to_utc()` ignored `source_timezone` for naive datetimes** (#2108, closes #2106) by @kartsan03
+- **Character, word and token splitters repeated the tail chunk** (#1825, closes #1813) by @maximilianfeix — text shorter than `chunk_size` came back as several chunks
+- **`SlidingWindowChunker` could skip text at sentence boundaries** (#1920, closes #1800; #2003) by @pfyao1101 — follow-ups fix gaps in the fixed-window stride, overlap metadata and long-sentence offsets
+- **`TextSplitter(chunk_overlap=0)` still overlapped by 200 characters** (#2284) by @kartsan03 — an explicit `0` and the split-config defaults are now honoured
+- **`merge_entity_group(strategy="keep_last")` kept older property values** (#2296) by @kartsan03 — `keep_last` and the ordered property rules now merge in input order
+- **Rete pattern matching accepted facts with the wrong number of arguments** (#1720) by @hiro-nikaitou — `parent(?x, ?y)` no longer binds `y` to `"b, c"`
+- **`DeductiveReasoner` and `AbductiveReasoner` could not be imported from `semantica.reasoning`** (#2244, closes #2243) by @dex0shubham
+- **Agno toolkit and knowledge graph returned empty or wrong results on a real `ContextGraph`** (#1738, closes #1726 by @Chaoqi31; #1769, closes #1737 by @AmirF194; #2233, closes #1766 by @qq2514568380) — they now read the keys `ContextGraph` returns and `Entity.text`/`.label` / `Relation.subject`/`.object`, and they forward entities and relationships to `GraphBuilder` in the shape it reads
+- **CrewAI `extract_relations` always returned an error** (#1853, closes #1849) by @kartsan03 — the action now runs NER and passes the entities to `RelationExtractor`
+
 ### Security
+
+- **Legacy server `POST /build` now requires API-key auth** (#2348, GHSA-63gw-cwm2-ff9j) by @KaifAhmad1
+  - `/build` on `semantica.server` (the app behind `semantica server start` and `semantica-server`) was the one route without the `require_auth` dependency. It accepted requests with no key or a wrong key, and its `sources` can name server-side paths and URLs. Affected: 0.2.0 – 0.7.0. The Docker image serves the Explorer app instead and is not affected
+  - The auth helpers moved to `semantica.utils.api_auth` (FastAPI only), so `/build` fails closed even without the Explorer extras. `semantica.explorer.dependencies` re-exports them
+  - **Breaking for callers:** `/build` now needs `X-API-Key`. It returns 401 without a valid key, and 503 when `SEMANTICA_API_KEY` is unset, unless `SEMANTICA_ALLOW_ANONYMOUS=true`
+
+- **rdflib can no longer be made to fetch remote JSON-LD contexts or SPARQL `SERVICE` endpoints** (#2352, GHSA-mf9v-j53m-fw35, GHSA-69cm-q2rq-6ffp, GHSA-g8vw-g2p4-52vv) by @KaifAhmad1
+  - rdflib's JSON-LD parser loads any string `@context` and any `@import`, and its SPARQL engine runs `SERVICE <iri>` sub-queries. It does both with no SSRF filtering, no timeout and automatic redirects. Through ontology preview, load and refresh, vocabulary import, `OntologyIngestor` and `POST /api/sparql`, a caller could make the server request internal hosts
+  - New `semantica.utils.rdf_safety` (`reject_remote_jsonld_contexts`, `reject_sparql_service`, `is_jsonld_format`) rejects those inputs before rdflib sees them. Inline object contexts and IRIs like `ex:service` still work. It is applied in `_safe_parse_rdf`, `OntologyIngestor`, the `/api/sparql` route, `SPARQLReasoner` and local `JenaStore` graphs
+
+- **robots.txt fetch goes through the SSRF guard; IPv6 forms that embed a blocked IPv4 address are rejected** (#2350, GHSA-pxgm-jpwx-8vg9, GHSA-hfqh-j3fw-9xf9) by @KaifAhmad1
+  - `WebIngestor`'s `RobotsChecker` used `RobotFileParser.read()` (urllib: unchecked redirects, its own DNS lookup, no timeout), so a crawled site could redirect it to an internal address. It now fetches with `request_with_ssrf_guard`, keeping the stdlib's 401/403 and 4xx semantics
+  - `_ip_is_blocked` now extracts and re-checks the IPv4 address inside IPv4-mapped, IPv4-compatible, 6to4, Teredo and NAT64 addresses (for example `::ffff:100.64.0.1` previously passed). The transition prefixes are listed explicitly, so the result no longer depends on the Python patch version. New public `semantica.ingest.ssrf.is_ip_blocked()`
+  - The Explorer ontology URL validator now uses the same classifier, which closes a CGNAT (`100.64.0.0/10`) gap there
+
+- **`POST /api/enrich/dedup` is bounded** (#2349, GHSA-jmjx-qq34-97m3) by @KaifAhmad1
+  - The route loaded up to 999,999 nodes into an all-pairs comparison with no size, concurrency or result limit, so one authenticated request could exhaust memory. It now mirrors `/api/enrich/links`: graphs over 2,000 nodes get a 413 before anything loads, a `Semaphore(2)` caps concurrent scans, and responses are capped at 1,000 pairs
+  - `threshold` must now be ≥ 0.5, the minimum of the Explorer's slider. Lower values return 422
+
+- **Remaining Cypher/SQL/SPARQL interpolation gaps closed** (#2351) by @KaifAhmad1
+  - Apache AGE `execute_query` substituted parameters with sequential `str.replace` inside a `$$`-quoted SQL string, without the `$$` check `_execute_cypher` has. A value containing `$$` could end the quote. Substitution is now a single pass over whole names, and `$$` is rejected. This also fixes `update_relationship` breaking when a property was named `rel`
+  - `LIMIT` is validated in Neptune and FalkorDB (`sanitize_limit`). `DecisionQuery.trace_decision_path` validates relationship types. `LPGExporter` backtick-quotes non-plain identifiers in generated `.cypher` scripts
+  - `TripletStore.compute_delta` validates its graph URIs. The `_sanitize_uri` helpers in `query_engine` and `ontology.engine` delegate to `validate_uri`, because rdflib expands `>` before parsing. They now raise `ValidationError` on invalid input instead of returning `""` or percent-encoding it
+  - Identifier checks use `fullmatch`, so a trailing newline no longer passes
+
+- **New guard test against raw outbound HTTP** (#2354) by @KaifAhmad1 — `tests/test_outbound_fetch_policy.py` fails CI on `requests.*`, `urlopen`, `RobotFileParser.read`, rdflib URL loads and similar calls (including aliases like `x = session.get`) outside an allowlist where every entry states its reason. CONTRIBUTING.md documents the rule
+
+- **Dependency and image advisories** (#2346, #2355) by @KaifAhmad1
+  - `filelock` 4.2.4 → 4.3.3 in every lockfile (30 advisories)
+  - Runtime image: `libzstd1` patched for CVE-2026-124851
+  - Explorer: `dompurify` 3.4.17 → 3.5.1 (two SAFE_FOR_TEMPLATES bypasses), plus dev-only `cross-spawn` 7.0.6 → 7.1.2 (Windows command injection), `minimatch` 11.0.8 → 11.0.12 and `ws` 8.21.3 → 8.23.1
+
 
 - **Bumped the three packages behind the failing audit gate: `authlib` 1.8.0 → 1.9.1, `litellm` 1.100.1 → 1.100.4, `msgpack` 1.2.2 → 1.2.3**
   - New advisories were published against pins we already had, so `security-scan` started failing on `main` on 2026-10-28 with no dependency change of our own. pip-audit reports 9 actionable findings in these three packages: 7 for `authlib` (CVE-2026-114615/114616/114617/114618/114619/114620/96760 — JWS signature forgery, nonce and audience validation in the OAuth paths, an implicit-grant scope check that compared the raw scope instead of the allowed one, and a `request_uri` SSRF), `litellm` CVE-2026-114612 and `msgpack` CVE-2026-114613. The 10th finding, `opentelemetry-api` CVE-2026-114603, is already accepted in `security-scan.yml` because every `google-adk` release caps that package below the fix
   - Each pin is the lowest release that clears its own package, so `litellm` stops at 1.100.4 instead of the latest 1.106.5, which needs `filelock<4` (we pin 4.2.4) and `boto3>=1.43.117` (we pin 1.43.85). No `pyproject.toml` range changes: all three versions were already inside the declared ranges
   - `uv.lock` and `.github/requirements/pip-audit.txt` are separate resolutions that the audit gate does not read either. They carried the old versions as well and were cleared in the follow-up to this entry: `uv.lock` moves `authlib` and `msgpack` to the versions above plus `litellm` 1.102.0 → 1.102.2, and `pip-audit.txt` moves `msgpack` to 1.2.3
+
+- **APNG canvas checked before Pillow allocates it** (#2088, closes #2087) by @sakshi04-ui
+  - GHSA-5xm2-6676-qcp9: for an APNG whose first frame disposes to the background, Pillow 12.3.0 zero-fills the whole IHDR canvas inside `Image.open`, before any size check. `ImageParser` now reads the PNG canvas size from the header chunks, the way Pillow does, and checks it against `max_pixels` before opening any PNG, not only APNGs
+
+- **Docker runtime image patched** (#1843, #1863, #2210, #2242) by @KaifAhmad1, @Sameer6305
+  - OpenSSL `3.5.7-1~deb13u3` (CVE-2026-84782, CVE-2026-75804), `apt`/`libapt-pkg7.0` 3.0.4 (CVE-2026-109518, build time only) and `zlib1g` (CVE-2026-85091, CVE-2026-76844) were added to the image's `--only-upgrade` layer
+  - `pip` is now uninstalled from the runtime image, which clears CVE-2026-97687 and CVE-2026-97689 in its vendored `urllib3` 2.7.0 (Semantica's own `urllib3` was already 2.8.0). Nothing in the running app calls pip, but images built `FROM` this one no longer have it
+
+- **`docling` 2.124.0 → 2.135.0, and the project floor raised to `docling>=2.132.0`** (#1924, #1940) by @Sameer6305
+  - Clears GHSA-3cr3-8m4c-fpxw / CVE-2026-105747 (memory exhaustion in METS-GBS tar handling) and CVE-2026-105742/105743/105744. #1940 also changes the scheduled scan so advisory drift on `main` is caught before it blocks pull requests
+
+- **`multidict` 6.7.1 → 6.9.1** (#1915 by @Sameer6305; #1918 by @KaifAhmad1) — GHSA-54p9-h82j-f925 / CVE-2026-104874, reference leak in the items-view union and subtraction paths. Applied in `requirements-ci.txt`, `uv.lock` and the Checkov lockfile
+
+- **`aiohttp` 3.14.3 → 3.14.5** (#2046, closes #2045) by @pkupt — CVE-2026-111063, CVE-2026-111064 and GHSA-2g87-pp6c-29x5, with `yarl` raised to match
+
+- **Dependabot alert sweep, October** (#1857) by @KaifAhmad1 — `tornado` 6.5.8 → 6.5.10 (GHSA-c2m8-h5v5-343r, GHSA-chx6-46f5-w4vp, GHSA-3hv7-mjh2-fv65), `gitpython` 3.1.61 → 3.1.62, `pyjwt` 2.14.0 → 2.15.1 (GHSA-42vr-xj54-vc7v), and in the Explorer `dompurify` 3.4.13 → 3.4.16, `moment` 2.30.1 → 2.31.0 and `brace-expansion` 5.0.9 → 5.0.12
+
+- **`uv` 0.12.1 → 0.13.4 and Explorer `vite` 6.4.3 → 6.4.5** (#2080) by @KaifAhmad1 — GHSA-hq85-5cpj-mr62 (uv's bundled CA store trusted a compromised root), plus the `launch-editor` command-execution advisories bundled with vite
+
+- **`black` 26.5.1 → 26.10.1 and `gitpython` 3.1.62 → 3.2.1** (#2092, refs #2067) by @KaifAhmad1 — GHSA-cg8m-r9f2-5wm2 and GHSA-83vg-56qc-22m7. The `monitoring` extra's `opentelemetry-semantic-conventions` / `opentelemetry-instrumentation` caps go from `<0.65` to `<0.67`
+
+- **Advisory cleanup, part 1 of 3** (#2102) by @Sameer6305 — `setuptools` 84.0.0 → 84.2.1 (GHSA-xmj3-9gf7-h52w), `filelock` 3.32.x → 4.2.4 (GHSA-v4x8-3wr5-3wq8, GHSA-567q-5qvw-pf92, GHSA-9vhv-jxww-xfm5), `virtualenv` 21.14.12 → 21.14.13 (GHSA-cx6f-vjhg-g3cc), `nbconvert` 7.17.1 → 7.17.2 (GHSA-pjvx-prjx-h659), and in the Explorer `dompurify` 3.4.16 → 3.4.17 and `zod` 4.3.6 → 4.6.7. `uv.lock` now resolves `snowflake-connector-python` 5.1.0, because 4.x caps `filelock<4`
+
+- **November code-scanning and Dependabot sweep** (#2242) by @KaifAhmad1 — `oauthlib` override raised to `>=4.0.1` (GHSA-3jp2-3mrg-2vxc). The `monitoring` extra's `opentelemetry-api`/`-sdk` floor is raised to `>=1.45.1` (GHSA-xcq7-p3pf-p88h), which also moves `google-adk` 2.7.0 → 2.14.0 and `google-genai` to 2.34.0 in the lockfiles. Explorer `minimatch` is overridden to `^11.0.1` (GHSA-g3hv-75wg-m249, dev only)
+
+- **Semgrep's pins overridden in the CI security-scan tooling** (#2049, #2287) by @KaifAhmad1, @pkupt — `mcp>=1.30.0,<2` (GHSA-84m7-p3x7-pcfv / CVE-2026-59951) and `wcmatch` 8.5.2 → 11.2+ (GHSA-53pm-wgxf-c6qf), following the existing `pyjwt` and OpenTelemetry overrides. CI only; no runtime exposure
+
+- **Explorer `source-map-js` 1.2.1 → 1.2.2** (#1916, Dependabot) — the bump body cites CVE-2026-93749. Dev/build dependency only
+
+### Documentation
+
+- **Docs and docstring examples corrected so they run as written** (#1836, closes #1805; #1992, closes #1914; #2004, closes #1258; #2005; #2221, closes #2220; #2248, closes #2247; #2308, refs #2304; #1953, closes #1821) by @kartsan03, @qwist1233-cpu, @ZohaibHassan16, @pkupt, @dex0shubham, @AyhamJo7, @legendteddy
+  - README, context, kg and temporal reference examples that crashed when copied (#1836); LLM extractors take provider keywords, not a provider instance (#1992); `check_decision_rules` examples pass the default policy (#2004); the README `TemporalNormalizer` example passes a `reference_date` (#2005); nine `semantica.parse` and three `semantica.reasoning` module docstrings called methods that do not exist (#2221, #2248); the Gemini / Google ADK / LiteLLM Vertex examples now use a model that is still served (#2308); and `calculate_pagerank`'s documented return type matches the `{"centrality", "rankings"}` result (#1953)
+- **Contributor and security docs**: CONTRIBUTING explains the strict-xfail known-failures list (#1983), and that list notes that a core-only install XPASSes four entries (#1985). SECURITY.md recorded the Pillow 12.3.0 / Python 3.10 position (#2095, #2096); Python 3.10 support has since been dropped (#2103)
+
+### Dependencies
+
+Routine bumps (Dependabot unless noted). The Dependabot PRs titled `security(deps)` do not cite a CVE/GHSA in their body.
+
+- `accelerate` 1.14.0 → 1.15.0 (#1705)
+- `agnoctl` 0.2.0 → 0.2.1 (#1680)
+- `billiard` 4.2.4 → 4.3.0 (#1684)
+- `certifi` 2026.7.22 → 2026.10.19, all lockfiles, PYSEC-2026-4320 (#2068, @Sameer6305)
+- `coverage` 7.16.0 → 7.16.2 (#1775)
+- `docling-core` 2.93.0 → 2.99.0 (#1786)
+- `docling-ibm-models` 4.0.1 → 4.0.3 (#1706)
+- `jupyter-server` 2.21.0 → 2.21.1 (#1707)
+- `jupyterlab` 4.6.3 → 4.6.4 and `notebook` 7.6.2 → 7.6.3, PYSEC-2026-4055/4056/4057/4112 (#1868, closes #1867, @ZohaibHassan16)
+- `langsmith` 0.12.1 → 0.14.1 (#1772)
+- `mail-parser` 4.6.4 → 4.6.5 (#1613)
+- `psycopg2-binary` 2.9.12 → 2.9.13 (#1646)
+- `pure-eval` 0.2.3 → 0.2.4 (#1777)
+- `pyjwt` 2.13.0 → 2.15.1 override for semgrep in the security-scan tooling, and `[tool.uv]` override `oauthlib>=4.0.0` past `databricks-sql-connector`'s cap, which affects `uv.lock` only (#1859, @KaifAhmad1)
+- `regex` 2026.9.3 → 2026.9.10 (#1647)
+- `soupsieve` 2.9.2 → 4.1.1 in the Checkov and benchmark lockfiles, following #2261 (#2281, @Sameer6305)
+- `transformers` 5.16.1 → 5.17.0 (#1774)
+- `urllib3` 2.7.0 → 2.8.0 and `virtualenv` 21.7.8 → 21.9.0 across the CI lockfiles, bundled with the currency-suffix fix (#1854)
+- `virtualenv` 21.9.0 → 21.14.12 and `python-discovery` → 1.6.4 (#2083, closes #2082, @pkupt)
+- Explorer: `graphology-metrics` 2.4.0 → 2.4.2 (#1617), `eslint-plugin-react-refresh` 0.5.2 → 0.5.7 (dev) (#1689)
+- GitHub Actions: `github/codeql-action` 4.38.1 → 4.38.2 and `anchore/sbom-action` 0.24.2 → 0.24.3 (#1899)
 
 ## [0.7.0] - 2026-09-22
 

@@ -87,7 +87,7 @@ def _sanitize_label(label: str) -> str:
     Raises:
         ValidationError: If the label contains invalid characters.
     """
-    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", label):
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", label):
         raise ValidationError(
             f"Invalid label '{label}': must start with a letter or underscore "
             "and contain only alphanumeric characters and underscores."
@@ -108,7 +108,7 @@ def _sanitize_rel_type(rel_type: str) -> str:
     Raises:
         ValidationError: If the type contains invalid characters.
     """
-    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", rel_type):
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", rel_type):
         raise ValidationError(
             f"Invalid relationship type '{rel_type}': must start with a letter or "
             "underscore and contain only alphanumeric characters and underscores."
@@ -135,7 +135,7 @@ def _props_to_cypher_literal(properties: Dict[str, Any]) -> str:
     parts = []
     for key, value in properties.items():
         # Validate key
-        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", key):
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
             raise ValidationError(f"Invalid property key: '{key}'")
         parts.append(f"{key}: {_value_to_cypher_literal(value)}")
     return "{" + ", ".join(parts) + "}"
@@ -171,6 +171,39 @@ def _value_to_cypher_literal(value: Any) -> str:
     # Fallback: convert to string
     escaped = str(value).replace("\\", "\\\\").replace("'", "\\'")
     return f"'{escaped}'"
+
+
+def _substitute_cypher_params(
+    query: str, parameters: Optional[Dict[str, Any]]
+) -> str:
+    """
+    Inline ``$name`` parameters into a Cypher query as escaped literals.
+
+    AGE does not support ``$param`` binding inside ``cypher()`` calls, so
+    values are rendered with :func:`_value_to_cypher_literal`. Substitution
+    is done in a single pass over the *original* query, so text produced by
+    one substitution is never re-scanned for another placeholder, and each
+    placeholder only matches a whole parameter name (``$a`` never matches
+    the prefix of ``$ab``). Placeholders with no matching parameter are left
+    untouched.
+
+    Args:
+        query: Cypher query containing ``$name`` placeholders.
+        parameters: Mapping of parameter names to Python values.
+
+    Returns:
+        Query with known placeholders replaced by Cypher literals.
+    """
+    if not parameters:
+        return query
+    keys = sorted((str(k) for k in parameters), key=len, reverse=True)
+    pattern = re.compile(
+        r"\$(" + "|".join(re.escape(k) for k in keys) + r")(?![A-Za-z0-9_])"
+    )
+    literals = {
+        str(k): _value_to_cypher_literal(v) for k, v in parameters.items()
+    }
+    return pattern.sub(lambda m: literals[m.group(1)], query)
 
 
 def _parse_agtype(raw: Any) -> Any:
@@ -346,7 +379,7 @@ class ApacheAgeStore:
         self.graph_name = graph_name or config.get("graph_name", "semantica")
         # SECURITY: Sanitize graph_name to prevent SQL injection in cypher() calls.
         # The graph_name is interpolated into SQL: cypher('{graph_name}', $$ ... $$)
-        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", self.graph_name):
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", self.graph_name):
             raise ValidationError(
                 f"Invalid graph_name '{self.graph_name}': must contain only "
                 "alphanumeric characters and underscores."
@@ -660,7 +693,7 @@ class ApacheAgeStore:
             where_parts: List[str] = []
             if properties:
                 for key, value in properties.items():
-                    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", key):
+                    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
                         raise ValidationError(f"Invalid property key: '{key}'")
                     where_parts.append(
                         f"n.{key} = {_value_to_cypher_literal(value)}"
@@ -950,12 +983,17 @@ class ApacheAgeStore:
         )
 
         try:
-            final_query = query
-            if parameters:
-                for param_key, param_value in parameters.items():
-                    placeholder = f"${param_key}"
-                    literal = _value_to_cypher_literal(param_value)
-                    final_query = final_query.replace(placeholder, literal)
+            final_query = _substitute_cypher_params(query, parameters)
+
+            # SECURITY: same guard as _execute_cypher. The query is embedded
+            # in a $$-dollar-quoted SQL string below, so a '$$' anywhere in
+            # it (including inside a substituted parameter value) would end
+            # the quoted string early.
+            if "$$" in final_query:
+                raise ValidationError(
+                    "Query contains forbidden '$$' sequence. "
+                    "Dollar-quoted delimiters are not allowed in Cypher queries."
+                )
 
             # Determine column spec
             cols = options.get("cols", None)
@@ -1006,7 +1044,7 @@ class ApacheAgeStore:
                 "metadata": {"query": query},
             }
 
-        except ProcessingError:
+        except (ProcessingError, ValidationError):
             self.progress_tracker.stop_tracking(
                 tracking_id, status="failed", message="query failed"
             )
@@ -1218,7 +1256,7 @@ class ApacheAgeStore:
         try:
             self._ensure_connection()
             safe_label = _sanitize_label(label)
-            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", property_name):
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", property_name):
                 raise ValidationError(f"Invalid property name: '{property_name}'")
             if index_type not in _ALLOWED_INDEX_TYPES:
                 raise ValidationError(

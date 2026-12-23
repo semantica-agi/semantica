@@ -47,7 +47,7 @@ from typing import Any, Dict, List, Optional, Union
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
-from .query_sanitize import sanitize_identifier
+from .query_sanitize import sanitize_identifier, sanitize_limit
 
 # Optional boto3 for AWS credentials and SigV4 signing
 try:
@@ -1162,6 +1162,9 @@ class AmazonNeptuneStore:
         Returns:
             List of matching nodes
         """
+        # LIMIT is interpolated into the query string; validate it outside
+        # the try/except so a bad value raises ValidationError.
+        limit = sanitize_limit(limit)
         try:
             self._ensure_connected()
 
@@ -1411,6 +1414,8 @@ class AmazonNeptuneStore:
         Returns:
             List of matching relationships
         """
+        # See get_nodes: LIMIT is interpolated, so validate it first.
+        limit = sanitize_limit(limit)
         try:
             self._ensure_connected()
 

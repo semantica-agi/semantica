@@ -381,7 +381,7 @@ import os
 from semantica.llms import OpenAI
 
 llm = OpenAI(
-    model="gpt-4o",                     # recommended; implementation default: gpt-3.5-turbo
+    model="gpt-4o",                     # recommended; implementation default: gpt-4o-mini
     api_key=os.getenv("OPENAI_API_KEY"),
     temperature=0.0,
 )
@@ -398,7 +398,7 @@ from semantica.llms import LiteLLM
 llm = LiteLLM(model="anthropic/claude-opus-4-7",         api_key=os.getenv("ANTHROPIC_API_KEY"))
 
 # Google Gemini
-llm = LiteLLM(model="gemini/gemini-1.5-pro",             api_key=os.getenv("GOOGLE_API_KEY"))
+llm = LiteLLM(model="gemini/gemini-3.8-flash",           api_key=os.getenv("GOOGLE_API_KEY"))
 
 # Ollama (local: no API key)
 llm = LiteLLM(model="ollama/llama3.2:3b",                api_base="http://localhost:11434")
@@ -454,7 +454,7 @@ from semantica.llms import LiteLLM
 # Pattern: LiteLLM(model="<provider>/<model-name>")
 providers = {
     "Anthropic":  LiteLLM(model="anthropic/claude-opus-4-7",       api_key=os.getenv("ANTHROPIC_API_KEY")),
-    "Gemini":     LiteLLM(model="gemini/gemini-1.5-pro",            api_key=os.getenv("GOOGLE_API_KEY")),
+    "Gemini":     LiteLLM(model="gemini/gemini-3.8-flash",          api_key=os.getenv("GOOGLE_API_KEY")),
     "Ollama":     LiteLLM(model="ollama/llama3.2:3b",               api_base="http://localhost:11434"),
     "DeepSeek":   LiteLLM(model="deepseek/deepseek-chat",           api_key=os.getenv("DEEPSEEK_API_KEY")),
     "Azure":      LiteLLM(model="azure/gpt-4o",                     api_key=os.getenv("AZURE_API_KEY")),
@@ -489,6 +489,20 @@ llm = OpenAI(
 <Note>
   `base_url` is validated at construction time. Non-HTTP(S) schemes raise `ValueError` to prevent SSRF attacks (fixed in v0.5.0).
 </Note>
+
+Gateways that need endpoint-specific JSON fields can send them with `extra_body`. It applies to `generate()`, `generate_structured()` and `generate_typed()`, and it can be set on the provider or per call (the call-level value wins):
+
+```python
+llm = OpenAI(
+    model="qwen2.5-72b",
+    base_url="https://my-internal-gateway.company.com/v1",
+    extra_body={"custom_option": {"enabled": True}},
+)
+
+answer = llm.generate("Summarise the filing.", extra_body={"trace": "extraction"})
+```
+
+Requests stay non-streaming (`stream=False`), so a `stream` key in `extra_body` is ignored. The dictionary is copied before it is sent, leaving the object you passed in unchanged. Extractors accept the same option and include it in the extraction cache key, so different extension settings do not share a cached result.
 
 ## Using Generative Providers in Extractors
 
@@ -546,7 +560,7 @@ Documentation examples may showcase stronger models for better developer experie
 | Provider | Default Model | Notes |
 | :---------- | :--------------- | :------- |
 | `Groq` | `llama-3.1-8b-instant` | Implementation default; examples use `llama-3.3-70b-versatile` for showcase |
-| `OpenAI` | `gpt-3.5-turbo` | Implementation default; examples use `gpt-4o` for showcase |
+| `OpenAI` | `gpt-4o-mini` | Implementation default; examples use `gpt-4o` for showcase |
 | `HuggingFaceLLM` | `gpt2` | Lightweight, widely compatible |
 | `Jev` / `AsyncJev` | `jev-latest` | Early-access alias; pass a concrete model in production when reproducibility requires it |
 
