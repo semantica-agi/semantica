@@ -46,7 +46,7 @@ Designed for high-stakes domains including:
 ✅ **Source Tracking** - Document identifiers, page numbers, sections, and quotes supported  
 ✅ **Zero Breaking Changes** - 100% backward compatible, opt-in only  
 ✅ **No New Dependencies** - Python stdlib only (sqlite3, json, dataclasses)  
-✅ **Multiple Storage Backends** - InMemory (fast) and SQLite (persistent)  
+✅ **Multiple Storage Backends** - InMemory (fast), SQLite (persistent) and PostgreSQL (persistent, via `psycopg`)  
 ✅ **Bridge Axiom Support** - Translation chain tracking (L1 → L2 → L3)  
 ✅ **Integrity Verification** - SHA-256 checksums for tamper detection  
 ✅ **Complete Lineage Tracing** - End-to-end from document to response  
@@ -147,7 +147,10 @@ ProvenanceManager(storage=None, storage_path=None)
 
 **Parameters:**
 - `storage` (ProvenanceStorage, optional) - Custom storage backend
-- `storage_path` (str, optional) - Path to SQLite database
+- `storage_path` (str, optional) - Path to a SQLite database, or a `postgresql://` /
+  `postgres://` DSN to use the PostgreSQL backend (`PostgresStorage`, requires
+  `psycopg`). The target schema must already exist; scope the DSN to it, e.g.
+  `?options=-csearch_path%3Dsemantica_provenance`.
 
 **Example:**
 ```python
@@ -156,6 +159,11 @@ prov_mgr = ProvenanceManager()
 
 # Persistent
 prov_mgr = ProvenanceManager(storage_path="provenance.db")
+
+# PostgreSQL
+prov_mgr = ProvenanceManager(
+    storage_path="postgresql://user:pw@host/db?options=-csearch_path%3Dsemantica_provenance"
+)
 ```
 
 #### Methods
@@ -997,6 +1005,27 @@ prov_mgr = ProvenanceManager(storage_path="provenance.db")
 - Large datasets
 - Audit trail requirements
 - Regulatory compliance
+
+### PostgresStorage
+
+PostgreSQL backend for shared, multi-host deployments. Requires the optional
+`psycopg` (v3) driver and an existing target schema (the DSN's `search_path`
+selects it; `PostgresStorage` creates the table and indexes on first use):
+
+```python
+from semantica.provenance import ProvenanceManager, PostgresStorage
+
+# Either pass a DSN as storage_path ...
+prov_mgr = ProvenanceManager(
+    storage_path="postgresql://user:pw@host:5432/db?options=-csearch_path%3Dsemantica_provenance"
+)
+# ... or pass an explicit storage instance
+prov_mgr = ProvenanceManager(storage=PostgresStorage("postgresql://..."))
+```
+
+Writer transactions take a transaction-scoped advisory lock
+(`pg_advisory_xact_lock`) so read-modify-write sequences serialize like
+SQLiteStorage's `BEGIN IMMEDIATE`. Plain reads are autocommit reads.
 
 ### Custom Storage Backend
 
