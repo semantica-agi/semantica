@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `search()` returns catalog references with release metadata. `max_artifact_bytes` (default 512 MiB) rejects an oversized declared or streamed response, and an injected client works without the optional `ohi-sdk`
   - Opt-in extra `semantica[ingest-ohi]`; offline tests use a fake client and the live catalog check is opt-in
 
+### Fixed
+
+- `SemanticChunker` overlap no longer pushes chunks past `chunk_size` or repeats whole chunks, and an invalid `chunk_size` or `chunk_overlap` now raises `ValidationError` (#2400) by @sakshi04-ui
+
 ## [0.8.0] - 2026-12-09
 
 ### Added
