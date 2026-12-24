@@ -877,5 +877,74 @@ class TestGraphFileLockWindows(unittest.TestCase):
         self.assertEqual([c[2] for c in calls], [1, 1, 2])
 
 
+class TestPersistedGraphCacheEdgeCases(unittest.TestCase):
+    def test_save_graph_marks_reload_required_when_saved_stat_missing(self):
+        from semantica.context._graph_cache import _PersistedGraphCache
+
+        with tempfile.TemporaryDirectory(prefix="mcp-stat-missing-") as tmpdir:
+            target = Path(tmpdir) / "graph.json"
+            seed = ContextGraph(advanced_analytics=False)
+            seed.add_node("source:original", "Entity")
+            seed.save_to_file(target)
+
+            cache = _PersistedGraphCache()
+            graph = cache.get_graph(None, str(target))
+            real_save = graph.save_to_file
+            real_revision = cache._revision
+            revision_calls = []
+
+            def save_without_stat(path, *args, **kwargs):
+                real_save(path, *args, **kwargs)
+                graph._last_saved_stat = None
+
+            def spy_revision(path):
+                revision_calls.append(path)
+                return real_revision(path)
+
+            graph.save_to_file = save_without_stat
+            cache._revision = spy_revision
+
+            cache.save_graph(graph, str(target))
+
+            self.assertEqual(len(revision_calls), 1)
+            self.assertTrue(cache._reload_required)
+
+            with self.assertRaises(ValueError):
+                cache.save_graph(graph, str(target))
+
+            reloaded = cache.get_graph(graph, str(target))
+            self.assertIsNot(reloaded, graph)
+            self.assertFalse(cache._reload_required)
+
+    def test_save_graph_lock_setup_failure_invalidates_cached_mutation(self):
+        import contextlib
+
+        import semantica.context._graph_cache as graph_cache
+
+        with tempfile.TemporaryDirectory(prefix="mcp-lock-fail-") as tmpdir:
+            target = Path(tmpdir) / "graph.json"
+            seed = ContextGraph(advanced_analytics=False)
+            seed.add_node("source:original", "Entity")
+            seed.save_to_file(target)
+
+            cache = graph_cache._PersistedGraphCache()
+            graph = cache.get_graph(None, str(target))
+            graph.add_node("unsaved:node", "Entity")
+
+            @contextlib.contextmanager
+            def failing_lock(_path):
+                raise OSError("lock failed")
+                yield
+
+            with patch.object(graph_cache, "graph_file_lock", failing_lock):
+                with self.assertRaisesRegex(OSError, "lock failed"):
+                    cache.save_graph(graph, str(target))
+
+            self.assertTrue(cache._reload_required)
+            reloaded = cache.get_graph(graph, str(target))
+            self.assertTrue(reloaded.has_node("source:original"))
+            self.assertFalse(reloaded.has_node("unsaved:node"))
+
+
 if __name__ == "__main__":
     unittest.main()

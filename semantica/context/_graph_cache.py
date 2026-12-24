@@ -206,8 +206,8 @@ class _PersistedGraphCache:
 
     def save_graph(self, graph: Any, path: str) -> None:
         """Refuse a newer source and reload from disk after any save failure."""
-        with graph_file_lock(path):
-            try:
+        try:
+            with graph_file_lock(path):
                 if (
                     graph is not self.graph
                     or path != self.path
@@ -233,7 +233,7 @@ class _PersistedGraphCache:
                 ):
                     self.revision = self._revision_from_stat(saved[1])
                 else:
-                    self.revision = self._revision(path)
-            except Exception:
-                self._reload_required = True
-                raise
+                    self._reload_required = True
+        except Exception:
+            self._reload_required = True
+            raise
