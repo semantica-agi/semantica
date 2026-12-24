@@ -8,6 +8,7 @@ operations; unavailable or invalid sources refuse access until repaired.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 from typing import Any, Dict, Optional, Tuple
@@ -99,6 +100,19 @@ def kg_file_to_load() -> Optional[str]:
     if path and os.path.exists(path) and os.path.getsize(path) > 0:
         return path
     return None
+
+
+def graph_mutation_lock() -> Any:
+    """Lock the configured graph file across reload-to-save in auto-reload mode."""
+    path = kg_path()
+    if (
+        path
+        and os.environ.get("SEMANTICA_KG_AUTO_RELOAD", "").strip().lower() == "true"
+    ):
+        from semantica.context._graph_cache import graph_file_lock
+
+        return graph_file_lock(path)
+    return contextlib.nullcontext()
 
 
 def save_graph(graph: Any, path: str) -> None:

@@ -696,12 +696,254 @@ class _GraphSourceFreshness:
             self.assertEqual(process.returncode, 0, errors.read().decode("utf-8"))
 
 
+    def test_external_publication_right_after_replace_is_not_adopted_as_own_revision(
+        self,
+    ):
+        self.prepare_mutation()
+        handler, _, _ = self.mutation_cases()[0]
+        real_replace = os.replace
+        injected = []
+
+        def replace_then_external_publish(src, dst):
+            real_replace(src, dst)
+            if not injected:
+                injected.append(None)
+                injected[0] = self.write_source("source:external")
+
+        with patch(
+            "semantica.context.context_graph.os.replace",
+            side_effect=replace_then_external_publish,
+        ):
+            first = handler({"id": "source:first"})
+
+        self.assertEqual(len(injected), 1)
+        self.assertIsNotNone(injected[0])
+        self.assertNotIn("error", first, first)
+
+        # Now with no concurrency left, the loser must reload the external
+        # publication instead of overwriting it during a solitary write.
+        reloaded = self.read()
+        self.assertTrue(reloaded.has_node("source:external"))
+        second = handler({"id": "source:solitary"})
+        self.assertNotIn("error", second, second)
+
+        on_disk = ContextGraph(advanced_analytics=False)
+        on_disk.load_from_file(self.path)
+        self.assertTrue(on_disk.has_node("source:external"))
+        self.assertTrue(on_disk.has_node("source:solitary"))
+
+    def test_auto_reload_off_does_not_create_lock_file(self):
+        handler, _, _ = self.mutation_cases()[0]
+        with patch.dict(os.environ, {"SEMANTICA_KG_AUTO_RELOAD": "false"}):
+            legacy._graph = None
+            legacy._graph_cache = None
+            session.reset_graph()
+            result = handler({"id": "source:unlocked"})
+        self.assertNotIn("error", result, result)
+        self.assertFalse(Path(f"{self.path}.lock").exists())
+
+    def test_read_only_get_graph_does_not_create_lock_file(self):
+        self.write_source()
+        graph = self.read()
+        self.assertTrue(graph.has_node("source:original"))
+        self.assertFalse(Path(f"{self.path}.lock").exists())
+
+    def test_concurrent_mcp_servers_preserve_all_acknowledged_writes(self):
+        module = (
+            "semantica.mcp_server"
+            if self.entry_point == "console"
+            else "semantica_mcp.mcp"
+        )
+        env = os.environ.copy()
+        env["SEMANTICA_KG_PATH"] = str(self.path)
+        env["SEMANTICA_KG_AUTO_RELOAD"] = "true"
+        env["SEMANTICA_VECTOR_BACKEND"] = "inmemory"
+        procs = [
+            subprocess.Popen(
+                [sys.executable, "-m", module],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                env=env,
+            )
+            for _ in range(2)
+        ]
+
+        def rpc(proc, method, params=None, notify=False):
+            msg = {"jsonrpc": "2.0", "method": method}
+            if params is not None:
+                msg["params"] = params
+            if not notify:
+                msg["id"] = 1
+            proc.stdin.write(json.dumps(msg) + "\n")
+            proc.stdin.flush()
+            if notify:
+                return None
+            return json.loads(proc.stdout.readline())
+
+        def add(proc, node_id):
+            resp = rpc(
+                proc,
+                "tools/call",
+                {"name": "add_entity", "arguments": {"id": node_id}},
+            )
+            return json.loads(resp["result"]["content"][0]["text"])
+
+        acked = set()
+        errors = []
+        result_lock = threading.Lock()
+        writes_per_proc = 20
+
+        def writer(index):
+            for i in range(writes_per_proc):
+                node_id = f"n{index}-{i}"
+                res = add(procs[index], node_id)
+                with result_lock:
+                    if res.get("status") == "added":
+                        acked.add(node_id)
+                    else:
+                        errors.append(res.get("error", str(res)))
+
+        try:
+            for proc in procs:
+                rpc(
+                    proc,
+                    "initialize",
+                    {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {},
+                        "clientInfo": {"name": "lock-test", "version": "1"},
+                    },
+                )
+                rpc(proc, "notifications/initialized", notify=True)
+            add(procs[0], "seed-0")
+            add(procs[1], "seed-1")
+            threads = [threading.Thread(target=writer, args=(i,)) for i in range(2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=60)
+                self.assertFalse(t.is_alive(), "concurrent writer hung")
+        finally:
+            for proc in procs:
+                proc.kill()
+                proc.wait(timeout=5)
+
+        on_disk = {n["id"] for n in json.loads(self.path.read_text("utf-8"))["nodes"]}
+        self.assertEqual(errors, [])
+        self.assertEqual(len(acked), writes_per_proc * 2)
+        self.assertEqual(acked - on_disk, set())
+
+
 class TestConsoleGraphSourceFreshness(_GraphSourceFreshness, unittest.TestCase):
     entry_point = "console"
 
 
 class TestPackageGraphSourceFreshness(_GraphSourceFreshness, unittest.TestCase):
     entry_point = "package"
+
+
+class TestGraphFileLockWindows(unittest.TestCase):
+    def test_windows_branch_initializes_retries_and_unlocks_on_error(self):
+        import errno
+        from types import SimpleNamespace
+
+        import semantica.context._graph_cache as graph_cache
+
+        calls = []
+        attempts = [0]
+
+        def fake_locking(fd, mode, nbytes):
+            calls.append(("locking", fd, mode, nbytes))
+            if mode == 1 and attempts[0] == 0:
+                attempts[0] += 1
+                raise OSError(errno.EDEADLK, "lock timeout")
+
+        fake_msvcrt = SimpleNamespace(LK_LOCK=1, LK_UNLCK=2, locking=fake_locking)
+
+        with tempfile.TemporaryDirectory(prefix="mcp-lock-win-") as tmpdir:
+            target = Path(tmpdir) / "graph.json"
+            with (
+                patch.object(graph_cache.os, "name", "nt"),
+                patch.object(graph_cache, "msvcrt", fake_msvcrt, create=True),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "boom"):
+                    with graph_cache.graph_file_lock(str(target)):
+                        raise RuntimeError("boom")
+            lock_path = Path(f"{target}.lock")
+            self.assertTrue(lock_path.exists())
+            self.assertEqual(lock_path.read_bytes(), b"\0")
+        self.assertEqual([c[2] for c in calls], [1, 1, 2])
+
+
+class TestPersistedGraphCacheEdgeCases(unittest.TestCase):
+    def test_save_graph_marks_reload_required_when_saved_stat_missing(self):
+        from semantica.context._graph_cache import _PersistedGraphCache
+
+        with tempfile.TemporaryDirectory(prefix="mcp-stat-missing-") as tmpdir:
+            target = Path(tmpdir) / "graph.json"
+            seed = ContextGraph(advanced_analytics=False)
+            seed.add_node("source:original", "Entity")
+            seed.save_to_file(target)
+
+            cache = _PersistedGraphCache()
+            graph = cache.get_graph(None, str(target))
+            real_save = graph.save_to_file
+            real_revision = cache._revision
+            revision_calls = []
+
+            def save_without_stat(path, *args, **kwargs):
+                real_save(path, *args, **kwargs)
+                graph._last_saved_stat = None
+
+            def spy_revision(path):
+                revision_calls.append(path)
+                return real_revision(path)
+
+            graph.save_to_file = save_without_stat
+            cache._revision = spy_revision
+
+            cache.save_graph(graph, str(target))
+
+            self.assertEqual(len(revision_calls), 1)
+            self.assertTrue(cache._reload_required)
+
+            with self.assertRaises(ValueError):
+                cache.save_graph(graph, str(target))
+
+            reloaded = cache.get_graph(graph, str(target))
+            self.assertIsNot(reloaded, graph)
+            self.assertFalse(cache._reload_required)
+
+    def test_save_graph_lock_setup_failure_invalidates_cached_mutation(self):
+        import contextlib
+
+        import semantica.context._graph_cache as graph_cache
+
+        with tempfile.TemporaryDirectory(prefix="mcp-lock-fail-") as tmpdir:
+            target = Path(tmpdir) / "graph.json"
+            seed = ContextGraph(advanced_analytics=False)
+            seed.add_node("source:original", "Entity")
+            seed.save_to_file(target)
+
+            cache = graph_cache._PersistedGraphCache()
+            graph = cache.get_graph(None, str(target))
+            graph.add_node("unsaved:node", "Entity")
+
+            @contextlib.contextmanager
+            def failing_lock(_path):
+                raise OSError("lock failed")
+                yield
+
+            with patch.object(graph_cache, "graph_file_lock", failing_lock):
+                with self.assertRaisesRegex(OSError, "lock failed"):
+                    cache.save_graph(graph, str(target))
+
+            self.assertTrue(cache._reload_required)
+            reloaded = cache.get_graph(graph, str(target))
+            self.assertTrue(reloaded.has_node("source:original"))
+            self.assertFalse(reloaded.has_node("unsaved:node"))
 
 
 if __name__ == "__main__":

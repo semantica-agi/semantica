@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `search()` returns catalog references with release metadata. `max_artifact_bytes` (default 512 MiB) rejects an oversized declared or streamed response, and an injected client works without the optional `ohi-sdk`
   - Opt-in extra `semantica[ingest-ohi]`; offline tests use a fake client and the live catalog check is opt-in
 
+- **Cross-process graph file lock and descriptor-based revision tracking for MCP auto-reload** (#2404) by @barrosohub
+  - `semantica/context/_graph_cache.py` adds a re-entrant `graph_file_lock()` helper using a sibling `<SEMANTICA_KG_PATH>.lock` file (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows), held across reload, mutation, and save in all mutating handlers of both `semantica_mcp.mcp` and `semantica.mcp_server` when `SEMANTICA_KG_AUTO_RELOAD=true`
+  - `ContextGraph.save_to_file()` records the stat of the descriptor it actually wrote (`os.fstat(fd)` after `os.replace` on POSIX; `os.stat(tmp_path)` before `os.replace` on non-POSIX), so `_PersistedGraphCache.save_graph()` no longer adopts another process's concurrent replacement as its own revision
+
 ## [0.8.0] - 2026-12-09
 
 ### Added

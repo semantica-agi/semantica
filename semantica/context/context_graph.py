@@ -1442,12 +1442,21 @@ class ContextGraph:
         fd, tmp_path = tempfile.mkstemp(
             dir=dest.parent, prefix=".kg_tmp_", suffix=".json"
         )
+        saved_stat: Optional[os.stat_result] = None
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp_path, dest)
+                if os.name == "posix":
+                    os.replace(tmp_path, dest)
+                    # Capture the revision of the descriptor we actually wrote
+                    # before closing it, so a concurrent replacement cannot be
+                    # mistaken for our own write by a later stat(dest).
+                    saved_stat = os.fstat(f.fileno())
+            if os.name != "posix":
+                saved_stat = os.stat(tmp_path)
+                os.replace(tmp_path, dest)
         except Exception:
             # Clean up the temp file on any failure so we don't litter the
             # directory with partial writes.
@@ -1457,6 +1466,11 @@ class ContextGraph:
                 pass
             raise
 
+        self._last_saved_stat: Optional[Tuple[str, os.stat_result]] = (
+            (os.path.abspath(os.fspath(dest)), saved_stat)
+            if saved_stat is not None
+            else None
+        )
         self.logger.info(f"Saved context graph to {path}")
 
     def load_from_file(

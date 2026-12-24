@@ -42,6 +42,8 @@ Environment variables:
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import json
 import logging
 import os
@@ -123,6 +125,30 @@ def _get_graph():
 # ══════════════════════════════════════════════════════════════════════════════
 # Tool implementations
 # ══════════════════════════════════════════════════════════════════════════════
+
+
+def _graph_mutation_lock() -> Any:
+    """Lock the configured graph file across reload-to-save in auto-reload mode."""
+    path = os.environ.get("SEMANTICA_KG_PATH") or ""
+    if (
+        path
+        and os.environ.get("SEMANTICA_KG_AUTO_RELOAD", "").strip().lower() == "true"
+    ):
+        from semantica.context._graph_cache import graph_file_lock
+
+        return graph_file_lock(path)
+    return contextlib.nullcontext()
+
+
+def _with_graph_mutation_lock(handler):
+    """Run a mutating tool handler under ``_graph_mutation_lock()``."""
+
+    @functools.wraps(handler)
+    def locked(args: dict) -> dict:
+        with _graph_mutation_lock():
+            return handler(args)
+
+    return locked
 
 
 def _save_graph(graph, path: str) -> None:
@@ -209,6 +235,7 @@ def _tool_extract_relations(args: dict) -> dict:
     }
 
 
+@_with_graph_mutation_lock
 def _tool_record_decision(args: dict) -> dict:
     """Record a decision with full context into the graph."""
     required = ["category", "scenario", "reasoning", "outcome", "confidence"]
@@ -335,6 +362,7 @@ def _drop_link_edges(graph, edges) -> None:
         log.exception("could not roll back link_decisions")
 
 
+@_with_graph_mutation_lock
 def _tool_link_decisions(args: dict) -> dict:
     """Create a typed causal relationship between two recorded decisions."""
     source = str(args.get("source") or "").strip()
@@ -394,6 +422,7 @@ def _tool_link_decisions(args: dict) -> dict:
     }
 
 
+@_with_graph_mutation_lock
 def _tool_add_entity(args: dict) -> dict:
     """Add a node/entity to the knowledge graph."""
     node_id = args.get("id", "")
@@ -438,6 +467,7 @@ def _tool_add_entity(args: dict) -> dict:
     return {"status": "added", "id": node_id}
 
 
+@_with_graph_mutation_lock
 def _tool_add_relationship(args: dict) -> dict:
     """Add a relationship (edge) between two entities."""
     source = args.get("source", "")
@@ -604,6 +634,7 @@ def _tool_get_graph_summary(args: dict) -> dict:
         return {"error": str(exc), "graph_ready": False}
 
 
+@_with_graph_mutation_lock
 def _tool_update_node(args: dict) -> dict:
     """Update properties of an existing node and persist to SEMANTICA_KG_PATH.
 
@@ -647,6 +678,7 @@ def _tool_update_node(args: dict) -> dict:
         return {"error": str(exc)}
 
 
+@_with_graph_mutation_lock
 def _tool_delete_node(args: dict) -> dict:
     """Archive a node (soft delete) and persist to SEMANTICA_KG_PATH.
 
