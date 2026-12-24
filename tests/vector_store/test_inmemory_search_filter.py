@@ -65,3 +65,19 @@ def test_search_vectors_supports_range_and_list_filters(store):
 def test_search_vectors_rejects_invalid_filter_type(store, invalid_filter):
     with pytest.raises(ValidationError):
         store.search_vectors(np.array([1.0, 0.0, 0.0]), k=3, filter=invalid_filter)
+
+
+@pytest.mark.parametrize("invalid_filter", ["bad", "", 0, False, []])
+def test_search_vectors_rejects_invalid_filter_type_on_empty_store(invalid_filter):
+    empty = VectorStore(backend="inmemory", dimension=3)
+    with pytest.raises(ValidationError):
+        empty.search_vectors(np.array([1.0, 0.0, 0.0]), k=3, filter=invalid_filter)
+
+
+@pytest.mark.parametrize("metadata_filter", [None, {}, {"project": "beta"}])
+def test_search_vectors_valid_filter_on_empty_store_returns_empty(metadata_filter):
+    empty = VectorStore(backend="inmemory", dimension=3)
+    results = empty.search_vectors(
+        np.array([1.0, 0.0, 0.0]), k=3, filter=metadata_filter
+    )
+    assert results == []
