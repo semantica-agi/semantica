@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `search()` returns catalog references with release metadata. `max_artifact_bytes` (default 512 MiB) rejects an oversized declared or streamed response, and an injected client works without the optional `ohi-sdk`
   - Opt-in extra `semantica[ingest-ohi]`; offline tests use a fake client and the live catalog check is opt-in
 
+### Fixed
+
+- **MCP `search_graph` label matching** (#2403) by @barrosohub
+  - `handle_search_graph` in `semantica_mcp/mcp/tools/graph.py` now resolves node labels from `metadata["label"]` (where `ContextGraph.find_nodes()` stores them) in addition to top-level `label`, so searching by label substring matches entities instead of only their ID.
+
 ## [0.8.0] - 2026-12-09
 
 ### Added
