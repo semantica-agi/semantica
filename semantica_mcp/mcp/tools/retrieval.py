@@ -44,7 +44,6 @@ log = logging.getLogger("semantica.mcp.tools.retrieval")
 DEFAULT_CHUNK_SIZE = 1000
 DEFAULT_CHUNK_OVERLAP = 200
 MAX_TOP_K = 10
-FILTER_OVERFETCH = 3
 MAX_FILTER_MATCHES = 10_000
 MAX_CHUNKS_PER_DOC = 10_000
 
@@ -430,10 +429,8 @@ def handle_retrieve_context(args: dict) -> dict:
     try:
         store = get_vector_store()
         query_vector = np.asarray(get_embedder().generate_embeddings([query]))[0]
-        # Over-fetch so a project filter can drop hits without starving
-        # the result list.
-        fetch_k = top_k * FILTER_OVERFETCH if project else top_k
-        raw = store.search_vectors(query_vector, k=fetch_k)
+        search_options = {"filter": {"project": project}} if project else {}
+        raw = store.search_vectors(query_vector, k=top_k, **search_options)
 
         results = []
         for hit in raw:

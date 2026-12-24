@@ -15,7 +15,9 @@ Covers the six acceptance behaviours proposed in the issue:
    store, skipped when the sqlite_vec extension is missing).
 """
 
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -323,8 +325,29 @@ class TestRetrieveContext(InmemoryBackendTestBase):
 
     def test_project_filter_narrows_results(self):
         result = handle_retrieve_context({"query": "collateral", "project": "billing"})
+        self.assertGreater(result["count"], 0)
         for r in result["results"]:
             self.assertEqual(r["project"], "billing")
+
+    def test_project_filter_finds_target_when_other_project_fills_top_k(self):
+        _seed_competing_projects(15)
+        result = handle_retrieve_context({"query": "refund policy", "project": "beta"})
+        _assert_only_beta_hit(self, result)
+
+    def test_project_filter_finds_target_past_max_overfetch_window(self):
+        _seed_competing_projects(31)
+        result = handle_retrieve_context(
+            {"query": "refund policy", "project": "beta", "top_k": 10}
+        )
+        _assert_only_beta_hit(self, result)
+
+    def test_project_filter_unknown_project_returns_empty(self):
+        result = handle_retrieve_context(
+            {"query": "collateral", "project": "nonexistent"}
+        )
+        self.assertNotIn("error", result)
+        self.assertEqual(result["count"], 0)
+        self.assertEqual(result["results"], [])
 
     def test_graph_relationships_attached(self):
         graph = session.get_graph()
@@ -714,6 +737,161 @@ class TestSqliteBackend(unittest.TestCase):
         os.environ.pop("SEMANTICA_VECTOR_DB_PATH", None)
         with self.assertRaises(ValueError):
             get_vector_store()
+
+    def test_sqlite_project_filter_finds_target_past_other_projects(self):
+        _seed_competing_projects(15)
+        default_res = handle_retrieve_context(
+            {"query": "refund policy", "project": "beta"}
+        )
+        _assert_only_beta_hit(self, default_res)
+
+        _seed_competing_projects(16, start_index=15, include_beta=False)
+        max_res = handle_retrieve_context(
+            {"query": "refund policy", "project": "beta", "top_k": 10}
+        )
+        _assert_only_beta_hit(self, max_res)
+
+        empty_res = handle_retrieve_context(
+            {"query": "refund policy", "project": "nonexistent"}
+        )
+        self.assertNotIn("error", empty_res)
+        self.assertEqual(empty_res["count"], 0)
+        self.assertEqual(empty_res["results"], [])
+
+
+class TestRetrieveContextProjectFilterStdio(unittest.TestCase):
+    """End-to-end stdio check over ``python -m semantica_mcp.mcp``."""
+
+    def _run_backend(self, backend: str) -> None:
+        from tests.test_mcp_stdio_roundtrip import (
+            _INIT_REQUEST,
+            _jsonrpc,
+            _repo_root,
+            _subprocess_env,
+        )
+
+        with tempfile.TemporaryDirectory(prefix="semantica_stdio_ret_") as tmpdir:
+            env = _subprocess_env()
+            env.pop("SEMANTICA_KG_PATH", None)
+            env["SEMANTICA_VECTOR_BACKEND"] = backend
+            if backend == "sqlite":
+                env["SEMANTICA_VECTOR_DB_PATH"] = os.path.join(tmpdir, "v.db")
+
+            requests = [
+                _INIT_REQUEST,
+                _jsonrpc("notifications/initialized", None),
+            ]
+            req_id = 2
+            for i in range(31):
+                requests.append(
+                    _jsonrpc(
+                        "tools/call",
+                        req_id,
+                        {
+                            "name": "store_document",
+                            "arguments": {
+                                "content": "refund policy",
+                                "source": f"a{i}",
+                                "authority": "official",
+                                "project": "alpha",
+                            },
+                        },
+                    )
+                )
+                req_id += 1
+            requests.append(
+                _jsonrpc(
+                    "tools/call",
+                    req_id,
+                    {
+                        "name": "store_document",
+                        "arguments": {
+                            "content": "refund policy window",
+                            "source": "b0",
+                            "authority": "official",
+                            "project": "beta",
+                        },
+                    },
+                )
+            )
+            query_id = req_id + 1
+            requests.append(
+                _jsonrpc(
+                    "tools/call",
+                    query_id,
+                    {
+                        "name": "retrieve_context",
+                        "arguments": {
+                            "query": "refund policy",
+                            "project": "beta",
+                            "top_k": 10,
+                        },
+                    },
+                )
+            )
+            proc = subprocess.run(
+                [sys.executable, "-m", "semantica_mcp.mcp"],
+                input=b"".join(requests),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=30,
+                cwd=_repo_root(),
+                env=env,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode())
+            responses = {
+                r["id"]: json.loads(r["result"]["content"][0]["text"])
+                for r in (
+                    json.loads(line)
+                    for line in proc.stdout.decode().splitlines()
+                    if line.strip()
+                )
+                if "id" in r and "result" in r and "content" in r["result"]
+            }
+            result = responses[query_id]
+            self.assertEqual(result["count"], 1, result)
+            self.assertEqual(result["results"][0]["project"], "beta")
+            self.assertEqual(result["results"][0]["source"], "b0")
+
+    def test_stdio_inmemory_project_filter(self):
+        self._run_backend("inmemory")
+
+    def test_stdio_sqlite_project_filter(self):
+        try:
+            import sqlite_vec  # noqa: F401
+        except ImportError:
+            self.skipTest("sqlite-vec not installed")
+        self._run_backend("sqlite")
+
+
+def _seed_competing_projects(
+    alpha_count: int, *, start_index: int = 0, include_beta: bool = True
+) -> None:
+    for i in range(start_index, start_index + alpha_count):
+        handle_store_document(
+            {
+                "content": "refund policy",
+                "source": f"a{i}",
+                "authority": "official",
+                "project": "alpha",
+            }
+        )
+    if include_beta:
+        handle_store_document(
+            {
+                "content": "refund policy window",
+                "source": "b0",
+                "authority": "official",
+                "project": "beta",
+            }
+        )
+
+
+def _assert_only_beta_hit(case: unittest.TestCase, result: dict) -> None:
+    case.assertEqual(result["count"], 1)
+    case.assertEqual(result["results"][0]["project"], "beta")
+    case.assertEqual(result["results"][0]["source"], "b0")
 
 
 class TestPersistence(InmemoryBackendTestBase):

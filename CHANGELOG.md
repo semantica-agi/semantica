@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `search()` returns catalog references with release metadata. `max_artifact_bytes` (default 512 MiB) rejects an oversized declared or streamed response, and an injected client works without the optional `ohi-sdk`
   - Opt-in extra `semantica[ingest-ohi]`; offline tests use a fake client and the live catalog check is opt-in
 
+### Fixed
+
+- **MCP `retrieve_context` project pre-filtering** (#2402) by @barrosohub
+  - `handle_retrieve_context` in `semantica_mcp/mcp/tools/retrieval.py` now passes `filter={"project": project}` to `store.search_vectors(..., k=top_k)` instead of over-fetching `top_k * 3` globally and filtering afterward, so projects with fewer nearby chunks are no longer starved past the 30-chunk ceiling.
+  - `VectorStore.search_vectors` (`semantica/vector_store/vector_store.py`) now applies a `filter` dict to the in-memory snapshot before ranking, fixing the `inmemory` backend alongside `sqlite`.
+
 ## [0.8.0] - 2026-12-09
 
 ### Added
