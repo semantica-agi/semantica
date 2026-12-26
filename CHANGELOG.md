@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **MCP `retrieve_context` project pre-filtering** (#2402) by @barrosohub
   - `handle_retrieve_context` in `semantica_mcp/mcp/tools/retrieval.py` now passes `filter={"project": project}` to `store.search_vectors(..., k=top_k)` instead of over-fetching `top_k * 3` globally and filtering afterward, so projects with fewer nearby chunks are no longer starved past the 30-chunk ceiling.
   - `VectorStore.search_vectors` (`semantica/vector_store/vector_store.py`) now applies a `filter` dict to the in-memory snapshot before ranking, fixing the `inmemory` backend alongside `sqlite`.
+- `SemanticChunker` overlap no longer pushes chunks past `chunk_size` or repeats whole chunks, and an invalid `chunk_size` or `chunk_overlap` now raises `ValidationError` (#2400) by @sakshi04-ui
 
 ## [0.8.0] - 2026-12-09
 
