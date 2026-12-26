@@ -311,9 +311,9 @@ Full interactive docs at `http://localhost:8000/docs`. All endpoints accept and 
 
     | Endpoint | Method | Description |
     | :-------- | :------ | :----------- |
-    | `/api/export` | `POST` | Export graph as JSON or CSV: body: `{format, node_ids}` |
+    | `/api/export` | `POST` | Export graph as JSON or CSV: body: `{format, node_ids}`. JSON exports also carry the session's annotations |
     | `/api/export/distance-enriched` | `POST` | Export pairwise distances as CSV or JSONL |
-    | `/api/import` | `POST` | Import nodes/edges from `.json` or `.csv` file (max 50 MB). `?mode=add` (default) only adds; `?mode=replace` rebuilds the graph from the file and reports `nodes_removed`/`edges_removed` |
+    | `/api/import` | `POST` | Import nodes/edges from `.json` or `.csv` file (max 50 MB). `?mode=add` (default) only adds; `?mode=replace` rebuilds the graph from the file and reports `nodes_removed`/`edges_removed`. A JSON file's top-level `annotations` array is restored in both modes |
 
   </Accordion>
   <Accordion title="Health & Info">
@@ -369,7 +369,7 @@ WebSocket message schema:
 Event types broadcast over the WebSocket include: `connection_ack`, `pong`, and `graph_mutation` (fired when nodes or edges are added/updated/removed via import or enrichment). Send the text `"ping"` to receive a `pong` response.
 
 <Warning>
-  **Session state is lost on server restart.** There is no auto-save. Call `POST /api/export` with body `{"format": "json"}` to download the current state before shutting down.
+  **Session state is lost on server restart.** There is no auto-save. Call `POST /api/export` with body `{"format": "json"}` to download the current state before shutting down; the JSON export includes the session's annotations, and importing that file restores them.
 </Warning>
 
 ## Performance
@@ -401,7 +401,7 @@ Install the explorer extras: `pip install "semantica[explorer]"`.
 The server only binds to `127.0.0.1` by default. To access Explorer from another machine or container, launch with `--host 0.0.0.0`.
 
 **Empty graph after import**
-The import endpoint (`/api/import`) only parses `.json` and `.csv` files. Other formats return HTTP 422. JSON files must contain a top-level `entities`/`nodes` array or `relationships`/`edges` array.
+The import endpoint (`/api/import`) only parses `.json` and `.csv` files. Other formats return HTTP 422. JSON files must contain a top-level `entities`/`nodes` array or `relationships`/`edges` array. A top-level `annotations` array is also restored into the session; entries that are not objects, lack a `node_id` or `content`, or reference a node the session does not hold are skipped and counted in the response message.
 
 **Removed entities still show up after re-importing**
 `/api/import` is additive by default: it never deletes anything that is missing from the new file. Re-import with `?mode=replace` to make the session match the file. A replace whose file holds nothing loadable (empty, or only records without an id) is refused (HTTP 422) so a wrong upload cannot clear the graph. Provenance audit records of removed nodes are kept.
