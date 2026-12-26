@@ -922,6 +922,8 @@ class VectorStore:
                             continue
                         if vec_id in self.metadata:
                             self.metadata[vec_id] = meta
+            if confirmed is not None:
+                return bool(confirmed)
             return True
 
         with self._inmemory_lock:
