@@ -8,6 +8,7 @@ export formats are unchanged.
 """
 
 import json
+import threading
 
 import pytest
 
@@ -262,6 +263,180 @@ class TestImportRestoresAnnotations:
         # The structural rejection happens before the graph is touched.
         assert "B" not in session.graph.nodes
         assert client.get("/api/annotations").json() == []
+
+    def test_explicit_null_annotations_key_is_rejected(self, client, session):
+        """``"annotations": null`` is a supplied value, not an absent key.
+
+        ``dict.get()`` cannot tell the two apart, so presence is tracked
+        with ``in``: a file that supplies the key must supply a list.
+        """
+        response = _import_json(
+            client,
+            {
+                "nodes": [{"id": "B", "type": "entity", "text": "banana"}],
+                "annotations": None,
+            },
+        )
+
+        assert response.status_code == 422
+        assert "B" not in session.graph.nodes
+
+    def test_non_string_tags_are_dropped_not_stored(self, client):
+        """A malformed tag must not break the annotations listing.
+
+        ``AnnotationResponse`` requires every tag to be a string, so storing
+        ``tags: [{}]`` would fail response construction for *every*
+        annotation. The import repairs the field instead: non-string
+        elements are dropped, the annotation itself stays valid.
+        """
+        payload = {
+            "nodes": [{"id": "A", "type": "entity", "text": "apple"}],
+            "annotations": [
+                {
+                    "node_id": "A",
+                    "content": "tagged",
+                    "tags": ["ok", {}, None, 3, "also ok"],
+                },
+            ],
+        }
+
+        response = _import_json(client, payload)
+
+        assert response.status_code == 200
+        assert "annotations restored: 1, skipped: 0" in response.json()["message"]
+        annotations = client.get("/api/annotations").json()
+        assert annotations[0]["tags"] == ["ok", "also ok"]
+
+    def test_imported_id_on_another_node_gets_a_fresh_id(self, client, session):
+        """Reusing an existing annotation id must not move that annotation.
+
+        A colliding id belongs to a different node's annotation, so the
+        import takes a fresh id instead of silently relocating the original.
+        Re-imports of the *same* annotation (same id, same node) still
+        overwrite, which is what makes export/import idempotent.
+        """
+        on_a = session.add_annotation({"node_id": "A", "content": "about A"})
+        payload = {
+            "nodes": [{"id": "B", "type": "entity", "text": "banana"}],
+            "annotations": [
+                {"annotation_id": on_a, "node_id": "B", "content": "stolen id"},
+            ],
+        }
+
+        response = _import_json(client, payload)
+
+        assert response.status_code == 200
+        assert "annotations restored: 1, skipped: 0" in response.json()["message"]
+        kept = session.get_annotation(on_a)
+        assert kept is not None and kept["node_id"] == "A"
+        stolen = session.get_annotations("B")
+        assert len(stolen) == 1
+        assert stolen[0]["annotation_id"] != on_a
+        assert stolen[0]["content"] == "stolen id"
+
+
+class TestJsonSnapshotUnit:
+    def test_snapshot_locks_across_both_reads(self, session):
+        """The lock must be held from the graph read through the annotation read.
+
+        ``build_json_snapshot`` takes ``self._lock`` once and calls the two
+        reads inside it, so no concurrent mutation can interleave. The old
+        code called ``build_graph_dict`` and ``get_annotations`` separately,
+        each locking per read -- a mutation between the two reads could
+        capture an annotation whose node is not in the graph snapshot, and
+        the import would then skip that annotation as dangling.
+        """
+        session.add_annotation({"node_id": "A", "content": "about A"})
+
+        locked_during_graph_read = []
+        locked_during_annotation_read = []
+        real_build_graph_dict = session.build_graph_dict
+        real_get_annotations = session.get_annotations
+
+        def probe_build_graph_dict(node_ids=None):
+            locked_during_graph_read.append(session._lock._is_owned())
+            return real_build_graph_dict(node_ids)
+
+        def probe_get_annotations(node_id=None):
+            locked_during_annotation_read.append(session._lock._is_owned())
+            return real_get_annotations(node_id)
+
+        session.build_graph_dict = probe_build_graph_dict
+        session.get_annotations = probe_get_annotations
+        try:
+            session.build_json_snapshot()
+        finally:
+            session.build_graph_dict = real_build_graph_dict
+            session.get_annotations = real_get_annotations
+
+        # Both reads happen while the snapshot lock is already held.
+        assert locked_during_graph_read == [True]
+        assert locked_during_annotation_read == [True]
+
+    def test_concurrent_mutation_is_serialized_by_the_snapshot_lock(self, session):
+        """A concurrent add+annotate cannot interleave with the snapshot.
+
+        The old export called ``build_graph_dict`` and ``get_annotations``
+        separately, each locking per read, so a second request that added a
+        node and annotated it between the two reads could land an
+        annotation in the export without its node -- which the import would
+        then skip as dangling. ``build_json_snapshot`` holds one lock across
+        both reads, so the second request waits for the snapshot.
+
+        The mutator is synchronised to attempt its add+annotate exactly
+        while the snapshot holds the lock, so the interleaving is forced
+        rather than left to chance.
+        """
+        session.add_annotation({"node_id": "A", "content": "about A"})
+
+        snapshot_has_graph = threading.Event()
+        mutation_done = threading.Event()
+        real_build_graph_dict = session.build_graph_dict
+
+        def build_graph_dict_then_yield(node_ids=None):
+            graph_dict = real_build_graph_dict(node_ids)
+            # The snapshot has captured the graph and still holds the lock;
+            # let the mutator attempt its add+annotate now.
+            snapshot_has_graph.set()
+            return graph_dict
+
+        def mutator():
+            # Wait until the snapshot is mid-read, then try to mutate. The
+            # session lock is held by the snapshot, so this blocks until
+            # the snapshot finishes.
+            snapshot_has_graph.wait(timeout=5)
+            session.add_nodes_and_edges(
+                [{"id": "B", "type": "entity", "properties": {"content": "banana"}}],
+                [],
+            )
+            session.add_annotation({"node_id": "B", "content": "about B"})
+            mutation_done.set()
+
+        session.build_graph_dict = build_graph_dict_then_yield
+        mutator_thread = threading.Thread(target=mutator)
+        try:
+            mutator_thread.start()
+            payload = session.build_json_snapshot()
+            mutator_thread.join(timeout=5)
+        finally:
+            session.build_graph_dict = real_build_graph_dict
+
+        # The mutator was blocked while the snapshot ran, so the snapshot
+        # carries no dangling annotation: every annotated node is present.
+        annotated = {a["node_id"] for a in payload["annotations"]}
+        nodes = {e["id"] for e in payload["entities"]}
+        assert annotated <= nodes
+        # The mutator completed only after the snapshot released the lock.
+        assert mutation_done.is_set()
+
+    def test_snapshot_subset_filters_annotations(self, session):
+        session.add_annotation({"node_id": "A", "content": "about A"})
+        session.add_annotation({"node_id": "K", "content": "about K"})
+
+        payload = session.build_json_snapshot(node_ids=["K"])
+
+        assert [e["id"] for e in payload["entities"]] == ["K"]
+        assert [a["node_id"] for a in payload["annotations"]] == ["K"]
 
 
 class TestRestoreAnnotationsUnit:

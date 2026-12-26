@@ -123,6 +123,12 @@ async def import_file(
         except json.JSONDecodeError as exc:
             raise HTTPException(status_code=422, detail=f"Invalid JSON file: {exc}") from exc
 
+        # A missing 'annotations' key must stay importable exactly as before
+        # (#2408 backward compatibility), but an explicit null is a supplied
+        # value, not an absent key, and data.get() cannot tell the two
+        # apart -- so presence is tracked with 'in', and any present
+        # non-list value (null included) is rejected below.
+        has_annotations = False
         raw_annotations = None
         if isinstance(data, list):
             if data and any(key in data[0] for key in {"source", "source_id", "target", "target_id", "START_ID", "END_ID"}):
@@ -134,6 +140,7 @@ async def import_file(
         elif isinstance(data, dict):
             raw_nodes = data.get("nodes", data.get("entities", []))
             raw_edges = data.get("edges", data.get("relationships", []))
+            has_annotations = "annotations" in data
             raw_annotations = data.get("annotations")
         else:
             raise HTTPException(status_code=422, detail="JSON import expects an object or array payload")
@@ -183,7 +190,7 @@ async def import_file(
                 }
             )
 
-        if raw_annotations is not None and not isinstance(raw_annotations, list):
+        if has_annotations and not isinstance(raw_annotations, list):
             raise HTTPException(
                 status_code=422,
                 detail="The 'annotations' key must be a list of annotation objects.",
@@ -191,7 +198,7 @@ async def import_file(
 
         response = _apply_import(session, nodes, edges, mode)
 
-        if raw_annotations is not None:
+        if has_annotations:
             counts = session.restore_annotations(raw_annotations)
             response.message = (
                 f"{response.message}; annotations restored: {counts['restored']}, "
@@ -307,19 +314,17 @@ async def export_graph(
     session: GraphSession = Depends(get_session),
 ):
     fmt = body.format.lower()
-    graph_dict = session.build_graph_dict(body.node_ids)
+    # CSV, RDF and GraphML need the plain graph dict; the JSON export uses an
+    # atomic snapshot that also carries annotations, so it does not need it here.
+    graph_dict = None if fmt == "json" else session.build_graph_dict(body.node_ids)
 
     if fmt == "json":
         # Annotations live only in the session, so the JSON export carries
         # them and the JSON import restores them (#2408). The other formats
-        # have no home for annotations and are unchanged. When a node subset
-        # is requested, annotations follow it, as entities and edges do.
-        payload = dict(graph_dict)
-        annotations = session.get_annotations()
-        if body.node_ids:
-            id_set = set(body.node_ids)
-            annotations = [a for a in annotations if a.get("node_id") in id_set]
-        payload["annotations"] = annotations
+        # have no home for annotations and are unchanged. The snapshot is
+        # taken under one session lock so a concurrent annotation cannot
+        # ship in the file without the node it belongs to.
+        payload = session.build_json_snapshot(body.node_ids)
         content = json.dumps(payload, indent=2, default=str)
         media_type = "application/json"
         extension = "json"
