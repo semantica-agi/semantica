@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **MCP `search_graph` label matching** (#2403) by @barrosohub
   - `handle_search_graph` in `semantica_mcp/mcp/tools/graph.py` now resolves node labels from `metadata["label"]` (where `ContextGraph.find_nodes()` stores them) in addition to top-level `label`, so searching by label substring matches entities instead of only their ID.
+- `SemanticChunker` overlap no longer pushes chunks past `chunk_size` or repeats whole chunks, and an invalid `chunk_size` or `chunk_overlap` now raises `ValidationError` (#2400) by @sakshi04-ui
 
 ## [0.8.0] - 2026-12-09
 
