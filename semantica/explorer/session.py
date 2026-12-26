@@ -672,6 +672,58 @@ class GraphSession:
         with self._lock:
             return self.annotations.pop(annotation_id, None) is not None
 
+    def restore_annotations(self, annotations: List[Dict[str, Any]]) -> Dict[str, int]:
+        """Restore annotations from an exported JSON payload (#2408).
+
+        Annotations live only in this session, so a JSON export is the only
+        way to carry them across a restart; the import side used to ignore
+        them. Each entry is validated against the shape the REST API stores
+        and against the graph: an entry that is not an object, has no string
+        ``node_id`` or ``content``, or references a node the session does not
+        hold is skipped and counted. ``annotation_id`` and ``created_at`` are
+        kept when present so an export/import round trip is stable; a missing
+        id is generated and a missing timestamp set to now, as
+        ``add_annotation`` does.
+
+        Restoring is additive in both import modes, matching how
+        ``replace_nodes_and_edges`` keeps annotations on surviving nodes.
+
+        Returns:
+            Counts: ``restored`` and ``skipped``.
+        """
+        restored = 0
+        skipped = 0
+        with self._lock:
+            node_ids = set(self.graph.nodes)
+            for item in annotations:
+                if not isinstance(item, dict):
+                    skipped += 1
+                    continue
+                node_id = item.get("node_id")
+                if not isinstance(node_id, str) or not node_id:
+                    skipped += 1
+                    continue
+                if not isinstance(item.get("content"), str):
+                    skipped += 1
+                    continue
+                if node_id not in node_ids:
+                    skipped += 1
+                    continue
+                record = dict(item)
+                ann_id = record.get("annotation_id")
+                if not isinstance(ann_id, str) or not ann_id:
+                    ann_id = str(uuid.uuid4())
+                record["annotation_id"] = ann_id
+                if not isinstance(record.get("created_at"), str):
+                    record["created_at"] = datetime.now(timezone.utc).isoformat()
+                if not isinstance(record.get("tags"), list):
+                    record["tags"] = []
+                if not isinstance(record.get("visibility"), str):
+                    record["visibility"] = "public"
+                self.annotations[ann_id] = record
+                restored += 1
+        return {"restored": restored, "skipped": skipped}
+
     def _bump_graph_revision_locked(self) -> None:
         self._graph_revision += 1
         self._cached_embeddings = None

@@ -123,6 +123,7 @@ async def import_file(
         except json.JSONDecodeError as exc:
             raise HTTPException(status_code=422, detail=f"Invalid JSON file: {exc}") from exc
 
+        raw_annotations = None
         if isinstance(data, list):
             if data and any(key in data[0] for key in {"source", "source_id", "target", "target_id", "START_ID", "END_ID"}):
                 raw_nodes = []
@@ -133,6 +134,7 @@ async def import_file(
         elif isinstance(data, dict):
             raw_nodes = data.get("nodes", data.get("entities", []))
             raw_edges = data.get("edges", data.get("relationships", []))
+            raw_annotations = data.get("annotations")
         else:
             raise HTTPException(status_code=422, detail="JSON import expects an object or array payload")
 
@@ -181,7 +183,22 @@ async def import_file(
                 }
             )
 
-        return _apply_import(session, nodes, edges, mode)
+        if raw_annotations is not None and not isinstance(raw_annotations, list):
+            raise HTTPException(
+                status_code=422,
+                detail="The 'annotations' key must be a list of annotation objects.",
+            )
+
+        response = _apply_import(session, nodes, edges, mode)
+
+        if raw_annotations is not None:
+            counts = session.restore_annotations(raw_annotations)
+            response.message = (
+                f"{response.message}; annotations restored: {counts['restored']}, "
+                f"skipped: {counts['skipped']}"
+            )
+
+        return response
 
     if filename.endswith(".csv"):
         try:
@@ -293,7 +310,17 @@ async def export_graph(
     graph_dict = session.build_graph_dict(body.node_ids)
 
     if fmt == "json":
-        content = json.dumps(graph_dict, indent=2, default=str)
+        # Annotations live only in the session, so the JSON export carries
+        # them and the JSON import restores them (#2408). The other formats
+        # have no home for annotations and are unchanged. When a node subset
+        # is requested, annotations follow it, as entities and edges do.
+        payload = dict(graph_dict)
+        annotations = session.get_annotations()
+        if body.node_ids:
+            id_set = set(body.node_ids)
+            annotations = [a for a in annotations if a.get("node_id") in id_set]
+        payload["annotations"] = annotations
+        content = json.dumps(payload, indent=2, default=str)
         media_type = "application/json"
         extension = "json"
     elif fmt == "csv":
