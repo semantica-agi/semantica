@@ -372,7 +372,10 @@ def test_update_vectors_leaves_mirror_when_backend_rejects(tmp_path):
 
 
 def test_update_vectors_does_not_mirror_unconfirmed_ids(tmp_path):
-    """A zero-row backend update must not rewrite the facade mirror (#1909)."""
+    """A zero-row backend update must not rewrite the facade mirror (#1909).
+
+    The call also reports False, because the backend matched no id.
+    """
     import os
 
     class ReportingBackend:
@@ -389,7 +392,7 @@ def test_update_vectors_does_not_mirror_unconfirmed_ids(tmp_path):
     ids = vs.store_vectors([original], metadata=[{"label": "original"}])
     new_vec = np.array([0.9, 0.9], dtype=np.float32)
 
-    assert vs.update_vectors(ids, [new_vec], metadata=[{"label": "updated"}]) is True
+    assert vs.update_vectors(ids, [new_vec], metadata=[{"label": "updated"}]) is False
     assert np.array_equal(vs.vectors[ids[0]], original)
     assert vs.metadata[ids[0]] == {"label": "original"}
 

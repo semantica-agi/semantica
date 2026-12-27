@@ -133,8 +133,15 @@ def handle_add_relationship(args: dict) -> dict:
         return {"error": str(exc)}
 
 
+def _node_label(node: dict) -> str:
+    """Resolve a node label from top-level ``label`` or ``metadata["label"]``."""
+    meta = node.get("metadata")
+    meta_label = meta.get("label") if isinstance(meta, dict) else None
+    return str(node.get("label") or meta_label or "")
+
+
 def handle_search_graph(args: dict) -> dict:
-    """Search nodes in the knowledge graph by label or metadata."""
+    """Search nodes in the knowledge graph by label or ID substring."""
     query = args.get("query", "").strip()
     if not query:
         return {"error": "query is required", "results": []}
@@ -148,9 +155,9 @@ def handle_search_graph(args: dict) -> dict:
             nodes = list(graph.find_nodes())
         q = query.lower()
         matched = [
-            n for n in nodes
-            if q in str(n.get("label", "")).lower()
-            or q in str(n.get("id", "")).lower()
+            n
+            for n in nodes
+            if q in _node_label(n).lower() or q in str(n.get("id", "")).lower()
         ][:limit]
         return {"results": matched, "count": len(matched), "query": query}
     except Exception as exc:
