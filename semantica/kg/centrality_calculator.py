@@ -520,7 +520,20 @@ class CentralityCalculator:
             results["eigenvector"] = self.calculate_eigenvector_centrality(graph)
 
         if "pagerank" in centrality_types:
-            results["pagerank"] = self.calculate_pagerank(graph)
+            if self._build_adjacency(graph):
+                pagerank = self.calculate_pagerank(graph)
+                # The other measures rank with {"node", "score"} mappings, so
+                # PageRank is normalised here rather than leaving one measure
+                # with a shape every caller has to special case.
+                pagerank["rankings"] = [
+                    {"node": node, "score": score}
+                    for node, score in pagerank.get("rankings", [])
+                ]
+                results["pagerank"] = pagerank
+            else:
+                # calculate_pagerank refuses an empty graph, and calculate_all
+                # still has to return one entry per requested type.
+                results["pagerank"] = {"centrality": {}, "rankings": []}
 
         return {
             "centrality_measures": results,
