@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `search()` returns catalog references with release metadata. `max_artifact_bytes` (default 512 MiB) rejects an oversized declared or streamed response, and an injected client works without the optional `ohi-sdk`
   - Opt-in extra `semantica[ingest-ohi]`; offline tests use a fake client and the live catalog check is opt-in
 
+### Fixed
+
+- **MCP `retrieve_context` project pre-filtering** (#2402) by @barrosohub
+  - `handle_retrieve_context` in `semantica_mcp/mcp/tools/retrieval.py` now passes `filter={"project": project}` to `store.search_vectors(..., k=top_k)` instead of over-fetching `top_k * 3` globally and filtering afterward, so projects with fewer nearby chunks are no longer starved past the 30-chunk ceiling.
+  - `VectorStore.search_vectors` (`semantica/vector_store/vector_store.py`) now applies a `filter` dict to the in-memory snapshot before ranking, fixing the `inmemory` backend alongside `sqlite`.
+- **MCP `search_graph` label matching** (#2403) by @barrosohub
+  - `handle_search_graph` in `semantica_mcp/mcp/tools/graph.py` now resolves node labels from `metadata["label"]` (where `ContextGraph.find_nodes()` stores them) in addition to top-level `label`, so searching by label substring matches entities instead of only their ID.
+- `SemanticChunker` overlap no longer pushes chunks past `chunk_size` or repeats whole chunks, and an invalid `chunk_size` or `chunk_overlap` now raises `ValidationError` (#2400) by @sakshi04-ui
+
 ## [0.8.0] - 2026-12-09
 
 ### Added
@@ -157,6 +166,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Test-suite reliability** (test-only changes): optional-dependency tests now skip instead of failing on a core install, and tests that reached the network are stubbed (#1757, #1911, #1963, #2007, #2213, #2219, #1986). Plus test-isolation and assertion fixes: FastAPI 0.141 nested routers (#1838), `extract --mode all` smoke coverage (#1851), `semantic_extract` config leaking between tests (#1931), label-propagation tests now check which algorithm ran (#1939), fastembed fallback skip (#1991), real `Groq`/`OpenAI` imports in the readiness tests (#2015), and GC pauses kept out of the snapshot timing test (#2169)
 
 - **CI and maintenance**: the full test suite runs on pull requests, with known failures under strict xfail (#1858, #1870), and the `open_ontologies` integration tests now run in CI (#1666). Also: Dependabot groups the Explorer's npm updates (#1768); action pins are updated and verified with exact-version comments (#1949, #2064); scheduled security-scan reporting moved into its own least-privilege job (#2063); `requirements-ci.txt` installs without pip's resolver (#2092); Mintlify is pinned in the docs deploy (#2187); the build job is pinned to `ubuntu-24.04` for Playwright (#2282); and Python 3.10 leftovers were removed after the floor change (#2104, #2105)
+
+- **CSV parsing reads Excel `CSV UTF-8` files and counts row windows as data rows** by @kartsan03
+  - `CSVParser.parse()` and `SeedDataManager.load_from_csv()` default to `utf-8-sig` when no encoding is passed, so the byte order mark Excel and LibreOffice write no longer breaks the first header (`row["name"]` used to raise `KeyError`). A file without a BOM reads as before, and an explicit `encoding=` is used as passed
+  - With `has_header=False`, `skip_rows` and `max_rows` now count data rows like the header mode does: on a 15-row file `skip_rows=3` returns `row_03 ... row_14`, and `max_rows=5` returns 5 rows. `max_rows=0` returns no rows, where it used to mean no limit
+  - With `has_header=False`, a row wider than the first one now adds `Column_N` names for its extra fields instead of dropping them, so every row keeps all of its values
 
 ### Fixed
 
