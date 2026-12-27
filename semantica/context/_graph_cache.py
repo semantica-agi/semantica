@@ -141,7 +141,7 @@ class _PersistedGraphCache:
         self._reload_required = False
 
     @staticmethod
-    def _revision_from_stat(source: os.stat_result) -> _FileRevision:
+    def _revision_from_stat(source: os.stat_result, path: str) -> _FileRevision:
         if not stat.S_ISREG(source.st_mode):
             raise OSError("The configured graph source is not a regular file.")
         directory = os.stat(os.path.dirname(os.path.abspath(path)) or os.curdir)
@@ -161,7 +161,7 @@ class _PersistedGraphCache:
             source = os.stat(path)
         except FileNotFoundError:
             return None
-        return cls._revision_from_stat(source)
+        return cls._revision_from_stat(source, path)
 
     def get_graph(self, graph: Optional[Any], path: str) -> Any:
         """Return the cached graph or load its changed configured source."""
@@ -238,7 +238,7 @@ class _PersistedGraphCache:
                     and saved[0] == os.path.abspath(path)
                     and isinstance(saved[1], os.stat_result)
                 ):
-                    self.revision = self._revision_from_stat(saved[1])
+                    self.revision = self._revision_from_stat(saved[1], path)
                 else:
                     self._reload_required = True
         except Exception:
