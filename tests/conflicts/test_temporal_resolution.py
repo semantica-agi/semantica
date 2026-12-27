@@ -73,6 +73,26 @@ def test_most_recent_handles_mixed_iso_strings_and_datetimes():
     assert result.sources_used == ["feed_aware"]
 
 
+def test_most_recent_falls_back_to_raw_comparison_for_unparsable_timestamps():
+    """A timestamp the parser cannot read must not hand the result to the first source."""
+    conflict = Conflict(
+        conflict_id="c_non_iso_ts",
+        conflict_type=ConflictType.VALUE_CONFLICT,
+        entity_id="emp-42",
+        property_name="salary",
+        conflicting_values=[100000, 115000],
+        sources=[
+            {"document": "hr_old", "metadata": {"timestamp": "2025/02/01 10:00"}},
+            {"document": "hr_new", "metadata": {"timestamp": "2025/03/01 10:00"}},
+        ],
+    )
+
+    result = resolve_conflicts(conflict, method="most_recent")
+    assert result.resolved is True
+    assert result.resolved_value == 115000
+    assert result.sources_used == ["hr_new"]
+
+
 def test_most_recent_skips_a_timestamp_outside_the_utc_range():
     """A timestamp whose offset moves it before year 1 in UTC is skipped, not raised."""
     conflict = Conflict(

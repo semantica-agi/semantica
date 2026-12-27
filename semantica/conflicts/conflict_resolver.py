@@ -557,15 +557,30 @@ class ConflictResolver:
             )
 
         # Find most recent source (by timestamp if available)
-        most_recent_idx = 0
-        most_recent_time = None
+        raw_timestamps = [
+            source.get("metadata", {}).get("timestamp") for source in conflict.sources
+        ]
+        parsed_timestamps = [_parse_timestamp(raw) for raw in raw_timestamps]
 
-        for i, source in enumerate(conflict.sources):
-            # Check metadata for timestamp
-            timestamp = _parse_timestamp(source.get("metadata", {}).get("timestamp"))
-            if timestamp is not None:
-                if most_recent_time is None or timestamp > most_recent_time:
-                    most_recent_time = timestamp
+        if all(timestamp is not None for timestamp in parsed_timestamps):
+            most_recent_idx = 0
+            for i, timestamp in enumerate(parsed_timestamps):
+                if timestamp > parsed_timestamps[most_recent_idx]:
+                    most_recent_idx = i
+        else:
+            # Some timestamps do not parse, for example "2025/02/01 10:00" or a
+            # value with an offset datetime cannot represent. Comparing only the
+            # values that do parse would silently hand the result to the first
+            # source, so fall back to comparing the raw values in that case.
+            most_recent_idx = 0
+            for i, raw in enumerate(raw_timestamps):
+                if i == 0:
+                    continue
+                try:
+                    is_newer = raw > raw_timestamps[most_recent_idx]
+                except TypeError:
+                    is_newer = str(raw) > str(raw_timestamps[most_recent_idx])
+                if is_newer:
                     most_recent_idx = i
 
         resolved_value = conflict.conflicting_values[most_recent_idx]
