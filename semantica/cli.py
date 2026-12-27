@@ -1227,14 +1227,18 @@ def init_cmd(cli_ctx: CLIContext, force: bool) -> None:
             "vector_store": {"backend": vector_backend},
         }
 
-        if llm_provider != "none":
+        unexported_key_var: Optional[str] = None
+        if llm_provider == "ollama":
+            cfg["llm_provider"] = {"provider": llm_provider}
+        elif llm_provider != "none":
             env_var = f"{llm_provider.upper()}_API_KEY"
             existing = os.environ.get(env_var, "")
             prompt_str = f"  {env_var}" + (f" [{existing[:8]}…]" if existing else "")
             key = click.prompt(prompt_str, default=existing, hide_input=True, show_default=False)
-            if key:
-                cfg["llm"] = {"provider": llm_provider, "api_key_env": env_var}
-                os.environ[env_var] = key
+            cfg["llm_provider"] = {"provider": llm_provider, "api_key_env": env_var}
+            # The key is deliberately not written to the config file.
+            if not key or key != existing:
+                unexported_key_var = env_var
 
         config_dir.mkdir(parents=True, exist_ok=True)
         with config_file.open("w", encoding="utf-8") as fh:
@@ -1242,6 +1246,12 @@ def init_cmd(cli_ctx: CLIContext, force: bool) -> None:
 
         console.print()
         _ok(cli_ctx, f"Config written to {config_file}")
+        if unexported_key_var:
+            _warn(
+                cli_ctx,
+                f"{unexported_key_var} is not saved to the config file. "
+                "Set it in your environment.",
+            )
         _info(cli_ctx, "Run 'semantica doctor' to verify your setup.")
 
     _run_with_error_handling(_action)
@@ -2167,12 +2177,27 @@ def kg_query(cli_ctx: CLIContext, query_str: str, lang: str, limit: int, local_j
     json_out = _is_json(cli_ctx, local_json)
 
     def _action() -> None:
-        try:
-            from .graph_store import execute_query
-        except ImportError as exc:
-            raise click.ClickException(f"Graph store module not available: {exc}") from exc
-        result = execute_query(query_str, lang=lang, limit=limit,
-                               config=cli_ctx.config.to_dict())
+        if _uses_memory_graph(cli_ctx):
+            # The memory backend (the CLI default) is served by ContextGraph,
+            # which has no query engine, so keep the env-configured store
+            # (GRAPH_STORE_* variables) that kg query has always used here.
+            try:
+                from .graph_store import execute_query
+            except ImportError as exc:
+                raise click.ClickException(f"Graph store module not available: {exc}") from exc
+            result = execute_query(query_str, lang=lang, limit=limit)
+        else:
+            # Build the store from --store and the config's graph_db section,
+            # exactly as every other graph command does, so --config
+            # credentials reach the query and doctor and kg query agree (#2271).
+            try:
+                gs = _get_graph_store(cli_ctx)
+            except ImportError as exc:
+                raise click.ClickException(f"Graph store module not available: {exc}") from exc
+            try:
+                result = gs.execute_query(query_str, None, lang=lang, limit=limit)
+            finally:
+                gs.close()
         if json_out:
             _jecho(result if isinstance(result, (dict, list)) else {"result": str(result)})
         else:

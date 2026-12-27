@@ -24,6 +24,7 @@ from typing import List, Optional, Dict, Any
 
 from . import __version__
 from .core.orchestrator import Semantica
+from .utils.api_auth import anonymous_access_allowed, get_expected_api_key, require_auth
 from .utils.exceptions import ProcessingError
 from .utils.logging import setup_logging
 
@@ -31,7 +32,6 @@ try:
     from .context.context_graph import ContextGraph
     from .explorer.session import GraphSession
     from .explorer.ws import ConnectionManager, install_graph_updates_websocket
-    from .explorer.dependencies import anonymous_access_allowed, get_expected_api_key, require_auth
     from .explorer.markdown_resources import MarkdownResourceRegistry
     from .explorer.runtime import explorer_capabilities, install_mutation_bridge
     EXPLORER_AVAILABLE = True
@@ -47,19 +47,20 @@ async def lifespan(app: FastAPI):
     """Lifecycle manager for startup and shutdown events."""
     logging.info("Starting up Semantica API...")
 
+    if anonymous_access_allowed():
+        logging.warning(
+            "SEMANTICA_ALLOW_ANONYMOUS=true — all API routes are "
+            "unauthenticated. Do not expose this process beyond localhost."
+        )
+    elif get_expected_api_key():
+        logging.info("API authentication: enabled (SEMANTICA_API_KEY set).")
+    else:
+        logging.warning(
+            "API authentication: NOT CONFIGURED. Protected routes "
+            "will return 503 until SEMANTICA_API_KEY is set."
+        )
+
     if EXPLORER_AVAILABLE:
-        if anonymous_access_allowed():
-            logging.warning(
-                "SEMANTICA_ALLOW_ANONYMOUS=true — all Explorer API routes are "
-                "unauthenticated. Do not expose this process beyond localhost."
-            )
-        elif get_expected_api_key():
-            logging.info("Explorer API authentication: enabled (SEMANTICA_API_KEY set).")
-        else:
-            logging.warning(
-                "Explorer API authentication: NOT CONFIGURED. Protected routes "
-                "will return 503 until SEMANTICA_API_KEY is set."
-            )
         try:
             logging.info("Initializing Graph engine and Database connection...")
             graph = ContextGraph()
@@ -181,9 +182,15 @@ async def health():
     """Health check endpoint."""
     return {"status": "healthy"}
 
-@app.post("/build")
+@app.post("/build", dependencies=[Depends(require_auth)])
 async def build_kb(request: BuildRequest):
-    """Build a knowledge base from the given sources and return the result."""
+    """Build a knowledge base from the given sources and return the result.
+
+    Requires the ``X-API-Key`` header like every other API route: ``sources``
+    may name server-side paths and URLs, so this must never be open. Auth
+    comes from ``semantica.utils.api_auth`` rather than the Explorer package,
+    so the route stays protected even without the Explorer extras.
+    """
     options = dict(request.config or {})
     options.pop("sources", None)
     try:

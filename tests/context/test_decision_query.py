@@ -328,7 +328,26 @@ class TestDecisionQuery:
         query = call_args[0][0]
         for rel_type in relationship_types:
             assert rel_type in query
-    
+
+    @pytest.mark.parametrize(
+        "bad_rel_type",
+        [
+            "CAUSED]-(x) DETACH DELETE x //",
+            "CAUSED*]-() WITH 1 AS z MATCH (v) DETACH DELETE v //",
+            "CAUSED\n",
+            "",
+        ],
+    )
+    def test_trace_decision_path_rejects_invalid_relationship_type(
+        self, decision_query, mock_graph_store, bad_rel_type
+    ):
+        """Relationship types are interpolated into [:A|B*]; bad ones must be rejected."""
+        from semantica.utils.exceptions import ValidationError
+
+        with pytest.raises(ValidationError):
+            decision_query.trace_decision_path("decision_001", ["CAUSED", bad_rel_type])
+        mock_graph_store.execute_query.assert_not_called()
+
     def test_find_similar_exceptions_success(self, decision_query, mock_graph_store):
         """Test finding similar exceptions."""
         exception_reason = "High-risk customer with special circumstances"

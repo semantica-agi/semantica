@@ -116,3 +116,41 @@ def test_redirect_chain_exceeding_cap_is_rejected(mock_getaddrinfo):
             ontology_mod._fetch_url_sync("http://example.org/start")
     assert exc_info.value.status_code == 502
     assert all(r.close.called for r in responses[:6])
+
+
+def _resolve_to(ip):
+    if ":" in ip:
+        return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", (ip, 0, 0, 0))]
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0))]
+
+
+@pytest.mark.parametrize(
+    "url, resolved_ip",
+    [
+        ("http://100.64.0.1/", "100.64.0.1"),  # CGNAT
+        ("http://[::ffff:100.64.0.1]/", "::ffff:100.64.0.1"),  # mapped CGNAT
+        ("http://[::ffff:169.254.169.254]/", "::ffff:169.254.169.254"),
+        ("http://[2002:a00:1::]/", "2002:a00:1::"),  # 6to4 of 10.0.0.1
+        ("http://[64:ff9b::7f00:1]/", "64:ff9b::7f00:1"),  # NAT64 of 127.0.0.1
+        ("http://cgnat.example/", "100.100.100.200"),  # hostname -> CGNAT
+    ],
+)
+def test_validate_fetch_url_rejects_shared_block_list(url, resolved_ip):
+    """_validate_fetch_url must use the same classifier as the ingest SSRF
+    guard, including CGNAT and IPv6 forms embedding a blocked IPv4."""
+    with patch.object(
+        ontology_mod.socket, "getaddrinfo", return_value=_resolve_to(resolved_ip)
+    ):
+        with pytest.raises(ontology_mod.HTTPException) as exc_info:
+            ontology_mod._validate_fetch_url(url)
+    assert exc_info.value.status_code == 422
+
+
+@pytest.mark.parametrize("resolved_ip", ["93.184.216.34", "2606:4700:4700::1111"])
+def test_validate_fetch_url_allows_public_addresses(resolved_ip):
+    with patch.object(
+        ontology_mod.socket, "getaddrinfo", return_value=_resolve_to(resolved_ip)
+    ):
+        assert ontology_mod._validate_fetch_url("http://example.org/x") == [
+            resolved_ip
+        ]

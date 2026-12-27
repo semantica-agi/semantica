@@ -131,17 +131,23 @@ def test_ingest_url_happy(mock_get: MagicMock, sample_html: str) -> None:
     assert res.title == "T"
 
 
-@patch("semantica.ingest.web_ingestor.RobotFileParser")
-def test_robots_blocking(mock_parser_cls: MagicMock) -> None:
+@patch("semantica.ingest.web_ingestor.request_with_ssrf_guard")
+def test_robots_blocking(mock_get: MagicMock) -> None:
     """Test that we actually block if robots says no."""
 
-    mock_inst = mock_parser_cls.return_value
-    mock_inst.can_fetch.return_value = False
+    mock_get.return_value = MagicMock(
+        status_code=200, content=b"User-agent: *\nDisallow: /private\n"
+    )
 
-    ingestor = WebIngestor(respect_robots=True)
+    ingestor = WebIngestor(respect_robots=True, delay=0)
 
-    with pytest.raises(ProcessingError):
+    with pytest.raises(ProcessingError, match="robots"):
         ingestor.ingest_url("http://site.com/private")
+
+    # robots.txt was fetched through the SSRF guard; the page never was.
+    mock_get.assert_called_once()
+    assert mock_get.call_args.args[1] == "http://site.com/robots.txt"
+    assert mock_get.call_args.kwargs["allow_private_ips"] is False
 
 
 def test_crawl_domain_visited_logic() -> None:
@@ -236,7 +242,10 @@ def test_extract_text_cleaning() -> None:
 def test_robots_checker_cache() -> None:
     """Test that robots.txt is cached per domain."""
 
-    with patch("semantica.ingest.web_ingestor.RobotFileParser") as mock_parser:
+    with patch("semantica.ingest.web_ingestor.RobotFileParser") as mock_parser, patch(
+        "semantica.ingest.web_ingestor.request_with_ssrf_guard",
+        return_value=MagicMock(status_code=200, content=b""),
+    ) as mock_get:
         mock_parser.return_value.can_fetch.return_value = True
         checker = RobotsChecker()
 
@@ -246,8 +255,9 @@ def test_robots_checker_cache() -> None:
         # Second call: Should use cache (no new parser)
         checker.can_fetch("http://example.com/b")
 
-        # Verify parser was initialized only once
+        # Verify parser was initialized and robots.txt fetched only once
         assert mock_parser.call_count == 1
+        assert mock_get.call_count == 1
 
 
 def test_web_ingestor_crawl_sitemap_integration() -> None:

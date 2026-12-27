@@ -138,7 +138,14 @@ class RobotsChecker:
         ...     # Fetch the page
     """
 
-    def __init__(self, user_agent: str = "SemanticaBot/1.0"):
+    def __init__(
+        self,
+        user_agent: str = "SemanticaBot/1.0",
+        *,
+        allow_private_ips: bool = False,
+        timeout: float = 30,
+        session: Optional[requests.Session] = None,
+    ):
         """
         Initialize robots checker.
 
@@ -147,9 +154,61 @@ class RobotsChecker:
         Args:
             user_agent: User agent string to use for robots.txt checks
                        (default: "SemanticaBot/1.0")
+            allow_private_ips: Allow fetching robots.txt from private/loopback/
+                link-local hosts (default: False). Should match the setting
+                of the ingestor that owns this checker.
+            timeout: Timeout in seconds for the robots.txt request.
+            session: Optional ``requests.Session`` to fetch with (e.g. the
+                owning ingestor's session, which carries its User-Agent).
         """
+        self.logger = get_logger("robots_checker")
         self.user_agent = user_agent
+        self.allow_private_ips = parse_bool(allow_private_ips, default=False)
+        self.timeout = timeout
+        self.session = session
         self.parsers: Dict[str, RobotFileParser] = {}
+
+    def _load(self, parser: RobotFileParser, robots_url: str) -> None:
+        """Fetch *robots_url* through the SSRF guard and feed *parser*.
+
+        Replaces ``RobotFileParser.read()``, which uses urllib directly: it
+        follows redirects without validating them, resolves the host on its
+        own, and has no timeout. The outcome mapping mirrors ``read()``:
+
+        - 2xx: the body is parsed.
+        - 401/403: everything is disallowed.
+        - any other 4xx: everything is allowed.
+        - anything else (5xx, guard rejection, network or decode error): the
+          parser is left unread, so ``can_fetch`` returns False for the
+          domain, which is what the stdlib does when ``read()`` raises.
+        """
+        try:
+            response = request_with_ssrf_guard(
+                "GET",
+                robots_url,
+                session=self.session,
+                allow_private_ips=self.allow_private_ips,
+                timeout=self.timeout,
+                headers={"User-Agent": self.user_agent},
+            )
+        except Exception as exc:  # guard rejection, network error, bad URL
+            self.logger.debug(f"robots.txt fetch for {robots_url} failed: {exc}")
+            return
+
+        try:
+            status = response.status_code
+            if 200 <= status < 300:
+                parser.parse(response.content.decode("utf-8").splitlines())
+            elif status in (401, 403):
+                parser.disallow_all = True
+            elif 400 <= status < 500:
+                parser.allow_all = True
+        except UnicodeDecodeError as exc:
+            self.logger.debug(
+                f"robots.txt at {robots_url} is not valid UTF-8: {exc}"
+            )
+        finally:
+            response.close()
 
     def can_fetch(self, url: str) -> bool:
         """
@@ -177,12 +236,9 @@ class RobotsChecker:
             parser = RobotFileParser()
             parser.set_url(robots_url)
 
-            try:
-                parser.read()
-            except Exception:
-                # If robots.txt not available or unreadable, assume allowed
-                # (per robots.txt spec: if file doesn't exist, all access is allowed)
-                pass
+            # Never call parser.read(): it fetches via urllib, bypassing the
+            # SSRF guard (unvalidated redirects, independent DNS, no timeout).
+            self._load(parser, robots_url)
 
             # Cache parser for this domain
             self.parsers[domain] = parser
@@ -585,7 +641,12 @@ class WebIngestor:
 
         # Setup robots checker if requested
         if respect_robots:
-            self.robots_checker = RobotsChecker(user_agent=user_agent)
+            self.robots_checker = RobotsChecker(
+                user_agent=user_agent,
+                allow_private_ips=self.allow_private_ips,
+                timeout=self.config.get("timeout", timeout),
+                session=self.session,
+            )
         else:
             self.robots_checker = None
 
@@ -625,8 +686,8 @@ class WebIngestor:
         )
 
         try:
-            # Validate before robots check: RobotsChecker.read() makes an unguarded
-            # HTTP request to <host>/robots.txt and must not reach blocked addresses.
+            # Validate before the robots check so a blocked host is rejected
+            # with ValidationError rather than reported as robots-disallowed.
             validate_url_for_request(url, allow_private_ips=self.allow_private_ips)
 
             # Check robots.txt compliance

@@ -690,6 +690,119 @@ class TestTemporalGraphQuery(unittest.TestCase):
         self.assertEqual(report.errors, [])
         self.assertEqual(report.warnings, [])
 
+    def test_validate_temporal_consistency_detects_overlap_after_nested_interval(self):
+        graph = {
+            "entities": [
+                {"id": "A", "valid_from": "2019-01-01", "valid_until": TemporalBound.OPEN},
+                {"id": "B", "valid_from": "2019-01-01", "valid_until": TemporalBound.OPEN},
+            ],
+            "relationships": [
+                {
+                    "id": "outer",
+                    "source": "A",
+                    "target": "B",
+                    "type": "WORKS_AT",
+                    "valid_from": "2020-01-01",
+                    "valid_until": "2025-01-01",
+                },
+                {
+                    "id": "inner-1",
+                    "source": "A",
+                    "target": "B",
+                    "type": "WORKS_AT",
+                    "valid_from": "2021-01-01",
+                    "valid_until": "2022-01-01",
+                },
+                {
+                    "id": "inner-2",
+                    "source": "A",
+                    "target": "B",
+                    "type": "WORKS_AT",
+                    "valid_from": "2023-01-01",
+                    "valid_until": "2024-01-01",
+                },
+            ],
+        }
+
+        report = self.query_engine.validate_temporal_consistency(graph)
+
+        self.assertEqual(report.errors, [])
+        warnings_by_id = {w["fact_id"]: w["issue_type"] for w in report.warnings}
+        self.assertEqual(warnings_by_id.get("inner-1"), "overlapping_same_edge")
+        self.assertEqual(warnings_by_id.get("inner-2"), "overlapping_same_edge")
+
+    def test_validate_temporal_consistency_open_ended_interval_not_masked_by_short_inner(self):
+        graph = {
+            "entities": [
+                {"id": "A", "valid_from": "2019-01-01", "valid_until": TemporalBound.OPEN},
+                {"id": "B", "valid_from": "2019-01-01", "valid_until": TemporalBound.OPEN},
+            ],
+            "relationships": [
+                {
+                    "id": "open-rel",
+                    "source": "A",
+                    "target": "B",
+                    "type": "WORKS_AT",
+                    "valid_from": "2020-01-01",
+                    "valid_until": TemporalBound.OPEN,
+                },
+                {
+                    "id": "short-1",
+                    "source": "A",
+                    "target": "B",
+                    "type": "WORKS_AT",
+                    "valid_from": "2021-01-01",
+                    "valid_until": "2022-01-01",
+                },
+                {
+                    "id": "short-2",
+                    "source": "A",
+                    "target": "B",
+                    "type": "WORKS_AT",
+                    "valid_from": "2023-01-01",
+                    "valid_until": "2024-01-01",
+                },
+            ],
+        }
+
+        report = self.query_engine.validate_temporal_consistency(graph)
+
+        self.assertEqual(report.errors, [])
+        warnings_by_id = {w["fact_id"]: w["issue_type"] for w in report.warnings}
+        self.assertEqual(warnings_by_id.get("short-1"), "overlapping_same_edge")
+        self.assertEqual(warnings_by_id.get("short-2"), "overlapping_same_edge")
+
+
+    def test_validate_temporal_consistency_relationships_without_ids(self):
+        graph = {
+            "entities": [
+                {"id": "A", "valid_from": "2020-01-01", "valid_until": TemporalBound.OPEN},
+                {"id": "B", "valid_from": "2020-01-01", "valid_until": TemporalBound.OPEN},
+            ],
+            "relationships": [
+                {"source": "A", "target": "B", "type": "dup", "valid_from": "2021-01-01", "valid_until": "2021-06-01"},
+                {"source": "A", "target": "B", "type": "dup", "valid_from": "2021-05-01", "valid_until": "2021-12-01"},
+            ],
+        }
+
+        report = self.query_engine.validate_temporal_consistency(graph)
+
+        self.assertIsInstance(report, TemporalConsistencyReport)
+        self.assertTrue(any(issue["fact_id"] == "A|dup|B" for issue in report.warnings))
+
+    def test_module_level_validate_temporal_consistency_without_ids(self):
+        graph = {
+            "entities": [{"id": "A"}, {"id": "B"}],
+            "relationships": [
+                {"source": "A", "target": "B", "type": "rel", "valid_from": "2021-01-01", "valid_until": "2021-06-01"},
+            ],
+        }
+
+        report = validate_temporal_consistency(graph)
+
+        self.assertIsInstance(report, TemporalConsistencyReport)
+        self.assertEqual(report.errors, [])
+
     def test_validate_temporal_consistency_never_raises_on_invalid_temporal_data(self):
         graph = {
             "entities": [{"id": "A", "valid_from": "2020-01-01", "valid_until": TemporalBound.OPEN}],

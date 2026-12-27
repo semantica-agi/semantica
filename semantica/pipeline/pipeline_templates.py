@@ -26,6 +26,7 @@ Author: Semantica Contributors
 License: MIT
 """
 
+import copy
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -288,8 +289,8 @@ class PipelineTemplateManager:
             for step_config in template.steps:
                 step_name = step_config["name"]
                 step_type = step_config["type"]
-                config = step_config.get("config", {})
-                dependencies = step_config.get("dependencies", [])
+                config = copy.deepcopy(step_config.get("config") or {})
+                dependencies = list(step_config.get("dependencies") or [])
 
                 # Apply overrides
                 if step_name in overrides:

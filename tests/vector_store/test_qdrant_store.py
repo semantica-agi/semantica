@@ -121,6 +121,9 @@ def test_iter_all_raises_when_cursor_stops_advancing():
 def test_iter_all_raises_when_collection_not_initialized():
     """Must fail loudly: an empty scan reads the same as an empty source."""
     store = QdrantStore()
+    # iter_all() now reopens an existing collection; here none exists.
+    store.client = MagicMock()
+    store.client.get_collection.side_effect = Exception("Not found")
 
     with pytest.raises(ProcessingError, match="Collection not initialized"):
         list(store.iter_all())

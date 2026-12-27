@@ -10,15 +10,29 @@ import importlib.util
 import rdflib
 from rdflib.namespace import RDF, RDFS, SKOS
 
+from ...utils.rdf_safety import is_jsonld_format, reject_remote_jsonld_contexts
+
 _HAS_DEFUSEDXML = importlib.util.find_spec("defusedxml") is not None
 
 
 def _safe_parse_rdf(g: rdflib.Graph, data: bytes, rdf_format: str) -> None:
-    """Parse RDF bytes into *g*, guarding against XXE for XML-based formats.
+    """Parse untrusted RDF bytes into *g* without letting rdflib fetch anything.
+
+    * XML-based formats are parsed with ``defusedxml`` active, blocking XXE.
+    * When *rdf_format* resolves to rdflib's JSON-LD parser (any alias, e.g.
+      ``json-ld`` or ``application/ld+json``), the document is rejected if it
+      references an external ``@context`` (a string, or a list containing a
+      string, at any nesting level) or uses ``@import``. rdflib would
+      otherwise dereference those references itself, with no SSRF filtering,
+      no timeout and redirects followed. Inline object contexts are allowed.
 
     Raises:
         ImportError: If ``defusedxml`` is not installed and the format is XML-based.
+        ValueError: If a JSON-LD document references an external context or
+            is not valid JSON.
     """
+    if is_jsonld_format(rdf_format):
+        reject_remote_jsonld_contexts(data)
     xml_formats = {"xml", "rdf", "rdf/xml", "application/rdf+xml"}
     if rdf_format.lower() in xml_formats:
         if not _HAS_DEFUSEDXML:

@@ -46,6 +46,7 @@ from semantica.graph_store.age_store import (
     _props_to_cypher_literal,
     _sanitize_label,
     _sanitize_rel_type,
+    _substitute_cypher_params,
     _value_to_cypher_literal,
     _vertex_to_node_dict,
 )
@@ -106,6 +107,34 @@ class TestHelpers(unittest.TestCase):
     def test_sanitize_rel_type_invalid(self):
         with self.assertRaises(ValidationError):
             _sanitize_rel_type("bad type!")
+
+    def test_sanitize_rejects_trailing_newline(self):
+        with self.assertRaises(ValidationError):
+            _sanitize_label("Person\n")
+        with self.assertRaises(ValidationError):
+            _sanitize_rel_type("KNOWS\n")
+        with self.assertRaises(ValidationError):
+            _props_to_cypher_literal({"name\n": "x"})
+
+    # -- _substitute_cypher_params ----------------------------------------
+
+    def test_substitute_whole_names_only(self):
+        self.assertEqual(
+            _substitute_cypher_params(
+                "id(r) = $rel_id SET r.rel = $rel", {"rel": "x", "rel_id": 7}
+            ),
+            "id(r) = 7 SET r.rel = 'x'",
+        )
+
+    def test_substitute_single_pass(self):
+        self.assertEqual(
+            _substitute_cypher_params("$a $b", {"a": "$b", "b": "v"}),
+            "'$b' 'v'",
+        )
+
+    def test_substitute_no_parameters(self):
+        self.assertEqual(_substitute_cypher_params("RETURN $x", None), "RETURN $x")
+        self.assertEqual(_substitute_cypher_params("RETURN $x", {}), "RETURN $x")
 
     # -- _value_to_cypher_literal -----------------------------------------
 
@@ -583,6 +612,59 @@ class TestApacheAgeStore(unittest.TestCase):
         result = self.store.execute_query("MATCH (n) RETURN n", cols="n agtype")
         self.assertTrue(result["success"])
         self.assertEqual(result["records"], [])
+
+    def test_execute_query_rejects_dollar_quote_in_parameter_value(self):
+        """A '$$' inside a substituted value must not reach the SQL layer."""
+        with self.assertRaises(ValidationError):
+            self.store.execute_query(
+                "MATCH ()-[r]->() WHERE id(r) = $rel_id SET r.note = $note RETURN r",
+                parameters={"rel_id": 1, "note": "x$$ ; SELECT 1; --"},
+                cols="r agtype",
+            )
+        self.mock_cursor.execute.assert_not_called()
+
+    def test_execute_query_rejects_dollar_quote_in_query_text(self):
+        with self.assertRaises(ValidationError):
+            self.store.execute_query("RETURN 1 $$", cols="r agtype")
+        self.mock_cursor.execute.assert_not_called()
+
+    def test_execute_query_prefix_named_parameters(self):
+        """$a must not match the prefix of $ab (or $rel the prefix of $rel_id)."""
+        self.mock_cursor.description = []
+        self.mock_cursor.fetchall.return_value = []
+
+        self.store.execute_query(
+            "MATCH (n) WHERE n.x = $a AND n.y = $ab RETURN n",
+            parameters={"a": 1, "ab": 2},
+            cols="n agtype",
+        )
+        sql = self.mock_cursor.execute.call_args[0][0]
+        self.assertIn("n.x = 1 AND n.y = 2", sql)
+
+    def test_execute_query_does_not_resubstitute_parameter_values(self):
+        """A value containing '$other' is inserted verbatim, not re-expanded."""
+        self.mock_cursor.description = []
+        self.mock_cursor.fetchall.return_value = []
+
+        self.store.execute_query(
+            "MATCH (n) WHERE n.x = $a AND n.y = $b RETURN n",
+            parameters={"a": "$b", "b": "it's"},
+            cols="n agtype",
+        )
+        sql = self.mock_cursor.execute.call_args[0][0]
+        self.assertIn("n.x = '$b' AND n.y = 'it\\'s'", sql)
+
+    def test_execute_query_leaves_unknown_placeholders(self):
+        self.mock_cursor.description = []
+        self.mock_cursor.fetchall.return_value = []
+
+        self.store.execute_query(
+            "MATCH (n) WHERE n.x = $a AND n.y = $missing RETURN n",
+            parameters={"a": 1},
+            cols="n agtype",
+        )
+        sql = self.mock_cursor.execute.call_args[0][0]
+        self.assertIn("n.x = 1 AND n.y = $missing", sql)
 
     # -- get_neighbors ----------------------------------------------------
 
