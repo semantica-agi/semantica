@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import stat
 from typing import Any, NamedTuple, Optional
@@ -14,15 +13,18 @@ class _FileRevision(NamedTuple):
     size: int
     modified_ns: int
     changed_ns: int
-    digest: bytes
+    directory_modified_ns: int
+    directory_changed_ns: int
 
 
 class _PersistedGraphCache:
     """Publish a replacement graph only after a complete, stable native load.
 
     File metadata detects native atomic replacements without reading or
-    hashing the whole graph on every query. It is not a multi-writer lock or
-    an admission policy for externally restored historical files.
+    hashing the whole graph on every query. The containing directory's
+    timestamps are part of the revision too, because deleting and recreating a
+    file with the same size within one timestamp tick can reuse the inode and
+    leave every field of the file's own stat unchanged (#2341).
     """
 
     def __init__(self) -> None:
@@ -34,25 +36,20 @@ class _PersistedGraphCache:
     @staticmethod
     def _revision(path: str) -> Optional[_FileRevision]:
         try:
-            with open(path, "rb") as handle:
-                source = os.fstat(handle.fileno())
-                if not stat.S_ISREG(source.st_mode):
-                    raise OSError("The configured graph source is not a regular file.")
-                hasher = hashlib.blake2b(digest_size=16)
-                while True:
-                    chunk = handle.read(65536)
-                    if not chunk:
-                        break
-                    hasher.update(chunk)
+            source = os.stat(path)
         except FileNotFoundError:
             return None
+        if not stat.S_ISREG(source.st_mode):
+            raise OSError("The configured graph source is not a regular file.")
+        directory = os.stat(os.path.dirname(os.path.abspath(path)) or os.curdir)
         return _FileRevision(
             source.st_dev,
             source.st_ino,
             source.st_size,
             source.st_mtime_ns,
             source.st_ctime_ns,
-            hasher.digest(),
+            directory.st_mtime_ns,
+            directory.st_ctime_ns,
         )
 
     def get_graph(self, graph: Optional[Any], path: str) -> Any:
