@@ -35,6 +35,7 @@ import yaml
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from ._path_utils import resolve_file_path
 from .csv_parser import CSVParser
 from .json_parser import JSONParser
 from .xml_parser import XMLParser
@@ -81,9 +82,7 @@ class StructuredDataParser:
             dict: Parsed data
         """
         # Track structured data parsing
-        file_path = None
-        if isinstance(data, Path) or (isinstance(data, str) and Path(data).exists()):
-            file_path = Path(data)
+        file_path = resolve_file_path(data)
 
         tracking_id = self.progress_tracker.start_tracking(
             file=str(file_path) if file_path else None,
@@ -250,8 +249,8 @@ class StructuredDataParser:
     def _detect_format(self, data: Union[str, Path]) -> str:
         """Detect data format from content or extension."""
         # Check if it's a file path
-        if isinstance(data, Path) or (isinstance(data, str) and Path(data).exists()):
-            file_path = Path(data)
+        file_path = resolve_file_path(data)
+        if file_path is not None:
             suffix = file_path.suffix.lower()
             format_map = {
                 ".json": "json",
@@ -277,8 +276,8 @@ class StructuredDataParser:
 
     def _parse_yaml(self, data: Union[str, Path], **options) -> Dict[str, Any]:
         """Parse YAML data."""
-        if isinstance(data, Path) or (isinstance(data, str) and Path(data).exists()):
-            file_path = Path(data)
+        file_path = resolve_file_path(data)
+        if file_path is not None:
             with open(file_path, "r", encoding="utf-8") as f:
                 yaml_data = yaml.safe_load(f)
         else:

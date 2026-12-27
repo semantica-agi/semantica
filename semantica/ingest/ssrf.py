@@ -165,7 +165,45 @@ BLOCKED_NETWORKS = (
     ipaddress.ip_network("::1/128"),
     ipaddress.ip_network("fc00::/7"),
     ipaddress.ip_network("fe80::/10"),
+    # IPv6 transition ranges that embed an IPv4 address. Listed explicitly so
+    # the result does not depend on the Python patch version's ``is_private``
+    # table (e.g. 6to4 is not flagged on some 3.11.x releases).
+    ipaddress.ip_network("2002::/16"),  # 6to4 (RFC 3056)
+    ipaddress.ip_network("2001::/32"),  # Teredo (RFC 4380)
+    ipaddress.ip_network("64:ff9b::/96"),  # NAT64 well-known prefix (RFC 6052)
+    ipaddress.ip_network("64:ff9b:1::/48"),  # NAT64 local-use prefix (RFC 8215)
 )
+
+_NAT64_NETWORKS = (
+    ipaddress.ip_network("64:ff9b::/96"),
+    ipaddress.ip_network("64:ff9b:1::/48"),
+)
+# Deprecated IPv4-compatible IPv6 addresses (``::a.b.c.d``, RFC 4291 2.5.5.1).
+_IPV4_COMPATIBLE_NETWORK = ipaddress.ip_network("::/96")
+
+
+def _embedded_ipv4_addresses(
+    addr: ipaddress.IPv6Address,
+) -> List[ipaddress.IPv4Address]:
+    """Return every IPv4 address an IPv6 address can carry to the wire.
+
+    The stdlib classifies an IPv4-mapped address by its embedded IPv4 only
+    for the ranges it knows about, and does not look inside 6to4, Teredo,
+    NAT64 or IPv4-compatible forms at all, so each embedded address is
+    extracted here and re-checked with the IPv4 rules.
+    """
+    embedded: List[ipaddress.IPv4Address] = []
+    if addr.ipv4_mapped is not None:
+        embedded.append(addr.ipv4_mapped)
+    if addr.sixtofour is not None:
+        embedded.append(addr.sixtofour)
+    if addr.teredo is not None:
+        embedded.extend(addr.teredo)  # (server, client)
+    if addr in _IPV4_COMPATIBLE_NETWORK or any(
+        addr in network for network in _NAT64_NETWORKS
+    ):
+        embedded.append(ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF))
+    return embedded
 
 
 def _ip_is_blocked(addr: ipaddress._BaseAddress) -> bool:
@@ -178,7 +216,32 @@ def _ip_is_blocked(addr: ipaddress._BaseAddress) -> bool:
         or addr.is_unspecified
     ):
         return True
-    return any(addr in network for network in BLOCKED_NETWORKS)
+    if any(addr in network for network in BLOCKED_NETWORKS):
+        return True
+    if addr.version == 6:
+        return any(_ip_is_blocked(v4) for v4 in _embedded_ipv4_addresses(addr))
+    return False
+
+
+def is_ip_blocked(
+    addr: "str | ipaddress.IPv4Address | ipaddress.IPv6Address",
+) -> bool:
+    """Return True if *addr* must not be contacted by an outbound fetch.
+
+    Shared address classifier for every SSRF check in the package: private,
+    loopback, link-local, reserved, multicast, unspecified, CGNAT, and IPv6
+    forms that embed such an IPv4 address (IPv4-mapped, IPv4-compatible,
+    6to4, Teredo, NAT64).
+
+    Args:
+        addr: An ``ipaddress`` address object or its string form.
+
+    Raises:
+        ValueError: If *addr* is a string that is not a valid IP address.
+    """
+    if isinstance(addr, str):
+        addr = ipaddress.ip_address(addr)
+    return _ip_is_blocked(addr)
 
 
 def _hostname_resolves_to_blocked(hostname: str) -> bool:

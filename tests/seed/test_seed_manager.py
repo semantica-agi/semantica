@@ -83,5 +83,113 @@ class TestSeedDataManager(unittest.TestCase):
         self.assertEqual(records[0]["name"], "Alice")
         self.assertEqual(records[0]["entity_type"], "Person")
 
+    def test_integrate_with_extracted_relationships_follow_merge_strategy(self):
+        seed_rel = {
+            "source_id": "alice",
+            "target_id": "acme",
+            "type": "WORKS_FOR",
+            "role": "Engineer",
+            "since": "2019",
+        }
+        extracted_rel = {
+            "source_id": "alice",
+            "target_id": "acme",
+            "type": "WORKS_FOR",
+            "role": "Senior Engineer",
+            "confidence": 0.92,
+        }
+        seed_only = {"source_id": "alice", "target_id": "berlin", "type": "LIVES_IN"}
+        extracted_only = {
+            "source_id": "acme",
+            "target_id": "berlin",
+            "type": "LOCATED_IN",
+        }
+        seed_data = {
+            "entities": [{"id": "alice"}, {"id": "acme"}],
+            "relationships": [seed_rel, seed_only],
+        }
+        extracted_data = {
+            "entities": [{"id": "acme"}, {"id": "berlin"}],
+            "relationships": [extracted_rel, extracted_only],
+        }
+        expected = {
+            "seed_first": seed_rel,
+            "extracted_first": extracted_rel,
+            "merge": {
+                "source_id": "alice",
+                "target_id": "acme",
+                "type": "WORKS_FOR",
+                "role": "Engineer",
+                "since": "2019",
+                "confidence": 0.92,
+            },
+        }
+
+        for strategy, shared in expected.items():
+            with self.subTest(strategy=strategy):
+                integrated = self.manager.integrate_with_extracted(
+                    seed_data, extracted_data, merge_strategy=strategy
+                )
+                relationships = integrated["relationships"]
+
+                self.assertEqual(len(relationships), 3)
+                works_for = [r for r in relationships if r["type"] == "WORKS_FOR"]
+                self.assertEqual(works_for, [shared])
+                self.assertIn(seed_only, relationships)
+                self.assertIn(extracted_only, relationships)
+
+
+    def test_integrate_with_extracted_merges_nested_properties(self):
+        """A shallow spread replaces the whole properties block.
+
+        The seed carries role and since, the extracted record carries
+        confidence and source, so the merged record has to keep all four.
+        """
+        seed_data = {
+            "entities": [
+                {"id": "alice", "properties": {"role": "Engineer", "since": "2019"}}
+            ],
+            "relationships": [
+                {
+                    "source_id": "alice",
+                    "target_id": "acme",
+                    "type": "WORKS_FOR",
+                    "properties": {"role": "Engineer"},
+                }
+            ],
+        }
+        extracted_data = {
+            "entities": [
+                {
+                    "id": "alice",
+                    "properties": {"confidence": 0.92},
+                    "source": "doc1",
+                }
+            ],
+            "relationships": [
+                {
+                    "source_id": "alice",
+                    "target_id": "acme",
+                    "type": "WORKS_FOR",
+                    "properties": {"confidence": 0.92},
+                }
+            ],
+        }
+
+        integrated = self.manager.integrate_with_extracted(
+            seed_data, extracted_data, merge_strategy="merge"
+        )
+
+        entity = integrated["entities"][0]
+        self.assertEqual(entity["properties"]["role"], "Engineer")
+        self.assertEqual(entity["properties"]["since"], "2019")
+        self.assertEqual(entity["properties"]["confidence"], 0.92)
+        self.assertEqual(entity["source"], "doc1")
+
+        relationship = integrated["relationships"][0]
+        self.assertEqual(relationship["properties"]["role"], "Engineer")
+        self.assertEqual(relationship["properties"]["confidence"], 0.92)
+
+
 if __name__ == "__main__":
     unittest.main()

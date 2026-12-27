@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional, Union
 from ..utils.exceptions import ProcessingError, ValidationError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from ._path_utils import resolve_file_path
 
 
 @dataclass
@@ -78,11 +79,7 @@ class JSONParser:
             JSONData: Parsed JSON data
         """
         # Track JSON parsing
-        file_path_obj = None
-        if isinstance(file_path, Path) or (
-            isinstance(file_path, str) and Path(file_path).exists()
-        ):
-            file_path_obj = Path(file_path)
+        file_path_obj = resolve_file_path(file_path)
 
         tracking_id = self.progress_tracker.start_tracking(
             file=str(file_path_obj) if file_path_obj else None,

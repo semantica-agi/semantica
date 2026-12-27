@@ -1,5 +1,7 @@
 """SSRF protection tests for web and API ingestors (issue #867)."""
 
+import ipaddress
+import socket
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -9,13 +11,110 @@ import urllib3.connectionpool as pool
 from semantica.ingest.api_ingestor import RESTIngestor
 from semantica.ingest.ssrf import (
     _apply_connection_pin,
+    _embedded_ipv4_addresses,
     _format_host_header,
+    _ip_is_blocked,
+    is_ip_blocked,
     parse_bool,
     request_with_ssrf_guard,
     validate_url_for_request,
 )
-from semantica.ingest.web_ingestor import SitemapCrawler, WebIngestor
+from semantica.ingest.web_ingestor import RobotsChecker, SitemapCrawler, WebIngestor
 from semantica.utils.exceptions import ValidationError
+
+
+class TestIpIsBlocked:
+    """The shared classifier covers IPv6 forms that embed a blocked IPv4."""
+
+    @pytest.mark.parametrize(
+        "addr",
+        [
+            # Bare IPv4 controls.
+            "100.64.0.1",
+            "100.127.255.254",
+            "10.0.0.1",
+            "127.0.0.1",
+            "169.254.169.254",
+            # IPv4-mapped (::ffff:a.b.c.d).
+            "::ffff:100.64.0.1",
+            "::ffff:100.100.100.200",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "::ffff:10.0.0.1",
+            # IPv4-compatible (::a.b.c.d).
+            "::100.64.0.1",
+            "::169.254.169.254",
+            "::10.0.0.1",
+            # 6to4 (2002:AABB:CCDD::/48), private and public embedded.
+            "2002:a9fe:a9fe::1",  # 169.254.169.254
+            "2002:6440:1::",  # 100.64.0.1
+            "2002:7f00:1::",  # 127.0.0.1
+            "2002:5db8:d822::1",  # 93.184.216.34 (whole prefix is blocked)
+            # Teredo (2001:0:server:flags:port:~client).
+            "2001:0:a9fe:a9fe::ffff:ffff",  # server 169.254.169.254
+            "2001:0:5db8:d822::9bbf:fffe",  # client 100.64.0.1 (inverted)
+            "2001:0:5db8:d822::ffff:ffff",  # public server, client 0.0.0.0
+            # NAT64 well-known and local-use prefixes.
+            "64:ff9b::a9fe:a9fe",  # 169.254.169.254
+            "64:ff9b::6440:1",  # 100.64.0.1
+            "64:ff9b::5db8:d822",  # 93.184.216.34 (whole prefix is blocked)
+            "64:ff9b:1::a00:1",
+            # Native IPv6 controls.
+            "::1",
+            "fe80::1",
+            "fd00::1",
+        ],
+    )
+    def test_blocked(self, addr):
+        assert is_ip_blocked(addr) is True
+        assert _ip_is_blocked(ipaddress.ip_address(addr)) is True
+
+    @pytest.mark.parametrize(
+        "addr",
+        [
+            "93.184.216.34",
+            "8.8.8.8",
+            "1.1.1.1",
+            "100.63.255.255",  # just below CGNAT
+            "100.128.0.0",  # just above CGNAT
+            "2606:4700:4700::1111",
+            "2001:4860:4860::8888",
+            "2a00:1450:4001:80b::200e",
+        ],
+    )
+    def test_public_allowed(self, addr):
+        assert is_ip_blocked(addr) is False
+
+    @pytest.mark.parametrize(
+        "addr, expected",
+        [
+            ("::ffff:100.64.0.1", ["100.64.0.1"]),
+            ("::100.64.0.1", ["100.64.0.1"]),
+            ("2002:6440:1::", ["100.64.0.1"]),
+            # Teredo: both the server and the (de-obfuscated) client half.
+            ("2001:0:5db8:d822::9bbf:fffe", ["93.184.216.34", "100.64.0.1"]),
+            ("64:ff9b::6440:1", ["100.64.0.1"]),
+            ("64:ff9b:1::6440:1", ["100.64.0.1"]),
+            ("2606:4700:4700::1111", []),
+        ],
+    )
+    def test_embedded_ipv4_extraction(self, addr, expected):
+        """Extraction is checked directly: the transition prefixes are also
+        in BLOCKED_NETWORKS, which would mask a broken extractor."""
+        got = _embedded_ipv4_addresses(ipaddress.ip_address(addr))
+        assert [str(a) for a in got] == expected
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://[::ffff:100.64.0.1]/",
+            "http://[2002:a9fe:a9fe::1]/latest/meta-data/",
+            "http://[64:ff9b::a9fe:a9fe]/",
+        ],
+    )
+    def test_validate_url_rejects_embedded_literals(self, url):
+        with pytest.raises(ValidationError, match="blocked"):
+            validate_url_for_request(url)
 
 
 class TestFormatHostHeader:
@@ -579,3 +678,162 @@ class TestRESTIngestorSSRF:
                 with pytest.raises(ValidationError, match="blocked"):
                     ingestor.ingest_endpoint("https://example.com/api")
             mock_session.request.assert_called_once()
+
+
+def _robots_response(status, body=b"", location=None):
+    resp = MagicMock()
+    resp.status_code = status
+    resp.content = body
+    resp.headers = {"Location": location} if location else {}
+    resp.close = MagicMock()
+    return resp
+
+
+class TestRobotsCheckerSSRF:
+    """robots.txt is fetched through the SSRF guard, never through urllib."""
+
+    def _intercept(self):
+        attempts = []
+
+        def intercepting_urlopen(pool_self, method, url, **kw):
+            attempts.append((pool_self.host, pool_self.port, url))
+            raise Exception("intercepted at urllib3.urlopen")
+
+        return attempts, patch.object(
+            pool.HTTPConnectionPool, "urlopen", intercepting_urlopen
+        )
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.1/page",
+            "http://100.64.0.1/page",
+            "http://[::ffff:100.64.0.1]/page",
+        ],
+    )
+    def test_robots_on_private_ip_never_reaches_network(self, url):
+        attempts, urlopen_patch = self._intercept()
+        with urlopen_patch, patch("urllib.request.urlopen") as stdlib_urlopen:
+            assert RobotsChecker().can_fetch(url) is False
+        assert attempts == []
+        stdlib_urlopen.assert_not_called()
+
+    def test_robots_host_resolving_to_private_ip_blocked(self):
+        attempts, urlopen_patch = self._intercept()
+        with urlopen_patch, patch(
+            "urllib.request.urlopen"
+        ) as stdlib_urlopen, patch(
+            "semantica.ingest.ssrf.socket.getaddrinfo",
+            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 0))],
+        ):
+            assert RobotsChecker().can_fetch("http://internal.example/page") is False
+        assert attempts == []
+        stdlib_urlopen.assert_not_called()
+
+    def test_robots_redirect_to_private_ip_blocked(self):
+        session = MagicMock()
+        session.request.return_value = _robots_response(
+            302,
+            location="http://169.254.169.254/latest/meta-data/iam/security-credentials/",
+        )
+        checker = RobotsChecker(session=session)
+
+        with patch("urllib.request.urlopen") as stdlib_urlopen:
+            assert checker.can_fetch("https://example.com/page") is False
+
+        # Only the robots.txt hop went out; the redirect target was refused.
+        session.request.assert_called_once()
+        assert session.request.call_args.args[1] == "https://example.com/robots.txt"
+        assert session.request.call_args.kwargs.get("allow_redirects") is False
+        stdlib_urlopen.assert_not_called()
+
+    def test_web_ingestor_robots_redirect_blocked_before_page_fetch(self):
+        from semantica.utils.exceptions import ProcessingError
+
+        ingestor = WebIngestor(delay=0)
+        assert ingestor.robots_checker is not None
+        redirect = _robots_response(302, location="http://127.0.0.1/admin")
+
+        with patch.object(ingestor.session, "request", return_value=redirect) as req:
+            with pytest.raises(ProcessingError, match="robots"):
+                ingestor.ingest_url("https://example.com/page")
+
+        req.assert_called_once()
+        assert req.call_args.args[1] == "https://example.com/robots.txt"
+
+    def test_robots_rules_are_honored(self):
+        session = MagicMock()
+        session.request.return_value = _robots_response(
+            200, b"User-agent: *\nDisallow: /private\n"
+        )
+        checker = RobotsChecker(session=session)
+
+        assert checker.can_fetch("https://example.com/private/x") is False
+        assert checker.can_fetch("https://example.com/public") is True
+        session.request.assert_called_once()  # cached per domain
+
+    @pytest.mark.parametrize(
+        "status, allowed",
+        [(401, False), (403, False), (404, True), (410, True), (500, False), (503, False)],
+    )
+    def test_status_mapping_matches_stdlib(self, status, allowed):
+        session = MagicMock()
+        session.request.return_value = _robots_response(status)
+        assert RobotsChecker(session=session).can_fetch("https://example.com/a") is allowed
+
+    def test_network_error_disallows_without_unguarded_fallback(self):
+        session = MagicMock()
+        session.request.side_effect = requests.exceptions.ConnectionError("down")
+        with patch(
+            "semantica.ingest.web_ingestor.RobotFileParser.read"
+        ) as stdlib_read, patch("urllib.request.urlopen") as stdlib_urlopen:
+            assert RobotsChecker(session=session).can_fetch("https://example.com/a") is False
+        stdlib_read.assert_not_called()
+        stdlib_urlopen.assert_not_called()
+
+    def test_ingestor_settings_propagate_to_robots_checker(self):
+        default = WebIngestor(delay=0, timeout=7)
+        assert default.robots_checker.allow_private_ips is False
+        assert default.robots_checker.session is default.session
+        assert default.robots_checker.timeout == 7
+
+        trusted = WebIngestor(delay=0, allow_private_ips="true")
+        assert trusted.robots_checker.allow_private_ips is True
+
+
+class TestIngestDnsPinning:
+    def test_rebinding_after_validation_connects_to_validated_ip(self):
+        """A hostname that validates as public but later resolves to loopback
+        must still be connected to the validated address only."""
+        calls = {"n": 0}
+
+        def rebinding_getaddrinfo(host, *args, **kwargs):
+            calls["n"] += 1
+            # Every lookup the guard itself performs sees the public answer;
+            # any later (connect-time) lookup would see loopback.
+            ip = "93.184.216.34" if calls["n"] <= 2 else "127.0.0.1"
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0))]
+
+        connected = []
+
+        def fake_create_connection(address, *args, **kwargs):
+            connected.append(address)
+            raise OSError("intercepted")
+
+        session = requests.Session()
+        session.trust_env = False  # no env proxies; pinning refuses proxies
+        with patch(
+            "semantica.ingest.ssrf.socket.getaddrinfo",
+            side_effect=rebinding_getaddrinfo,
+        ), patch(
+            "urllib3.util.connection.create_connection",
+            side_effect=fake_create_connection,
+        ):
+            with pytest.raises(requests.exceptions.ConnectionError):
+                request_with_ssrf_guard(
+                    "GET", "http://rebind.example/x", session=session, timeout=1
+                )
+
+        assert connected, "no connection attempt was made"
+        assert all(addr[0] == "93.184.216.34" for addr in connected), connected

@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional
 from ..utils.exceptions import ProcessingError
 from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
+from ..triplet_store.sparql_escaping import validate_uri
 from .ontology_generator import OntologyGenerator
 from .class_inferrer import ClassInferrer
 from .property_generator import PropertyGenerator
@@ -68,10 +69,18 @@ class OntologyEngine:
         return self.propgen.infer_properties(entities, relationships, classes, **options)
     
     def _sanitize_uri(self, uri: str) -> str:
-        """Prevent SPARQL injection by percent-encoding dangerous characters."""
-        if not isinstance(uri, str):
-            return ""
-        return uri.replace("<", "%3C").replace(">", "%3E")
+        """Validate a URI before it is interpolated into a SPARQL ``<...>`` IRI.
+
+        Percent-encoding ``<``/``>`` alone is not enough: SPARQL parsers
+        expand ``\\u``/``\\U`` escapes inside IRIs before parsing, so a
+        backslash escape could still close the IRI. Delegates to
+        :func:`~semantica.triplet_store.sparql_escaping.validate_uri`, which
+        rejects backslashes and other characters not allowed in an IRI.
+
+        Raises:
+            ValidationError: If ``uri`` is not a safe absolute IRI.
+        """
+        return validate_uri(uri)
     
     def create_alignment(self, source_uri: str, target_uri: str, predicate: str, **options) -> None:
         """

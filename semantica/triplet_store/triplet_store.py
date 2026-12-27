@@ -35,6 +35,7 @@ from ..utils.progress_tracker import get_progress_tracker
 from .bulk_loader import BulkLoader
 from .config import triplet_store_config
 from .query_engine import QueryEngine
+from .sparql_escaping import validate_uri
 
 
 class TripletStore:
@@ -666,8 +667,14 @@ class TripletStore:
         
         Returns:
             Dictionary containing added_triples, removed_triples, and counts.
+
+        Raises:
+            ValidationError: If either graph URI is not a safe absolute IRI.
         """
-        
+        # Both URIs are interpolated into GRAPH <...> clauses below.
+        validate_uri(old_graph_uri)
+        validate_uri(new_graph_uri)
+
         tracking_id = self.progress_tracker.start_tracking(
             module="triplet_store",
             submodule="ComputeDelta",
@@ -677,7 +684,7 @@ class TripletStore:
         # SPARQL: Triples in the new graph that do not exist in the old graph
         added_query = f"""
         SELECT ?s ?p ?o WHERE {{
-            GRAPH <{new_graph_uri} > {{ ?s ?p ?o }}
+            GRAPH <{new_graph_uri}> {{ ?s ?p ?o }}
             FILTER NOT EXISTS {{ GRAPH <{old_graph_uri}> {{ ?s ?p ?o}} }}
         }}
         """
