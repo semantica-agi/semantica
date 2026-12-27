@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -695,7 +696,6 @@ class _GraphSourceFreshness:
             errors.seek(0)
             self.assertEqual(process.returncode, 0, errors.read().decode("utf-8"))
 
-
     def test_external_publication_right_after_replace_is_not_adopted_as_own_revision(
         self,
     ):
@@ -731,6 +731,112 @@ class _GraphSourceFreshness:
         on_disk.load_from_file(self.path)
         self.assertTrue(on_disk.has_node("source:external"))
         self.assertTrue(on_disk.has_node("source:solitary"))
+
+    def test_first_lock_keeps_the_accepted_graph_when_the_mutation_is_refused(self):
+        accepted = self.prepare_mutation()
+        accepted.mutation_callback = lambda *_args: None
+        callback = accepted.mutation_callback
+        self.assertFalse(Path(f"{self.path}.lock").exists())
+        handler, _, arguments = self.mutation_cases()[-1]
+        with patch.object(
+            ContextGraph, "load_from_file", side_effect=AssertionError("reload")
+        ):
+            result = handler({**arguments, "relationship": "UNKNOWN"})
+            self.assertIn("error", result)
+            self.assertNotIn("reload", result["error"])
+            self.assertTrue(Path(f"{self.path}.lock").exists())
+            self.assertIs(self.read(), accepted)
+        self.assertIs(accepted.mutation_callback, callback)
+
+    def test_first_lock_does_not_accept_a_source_recreated_before_it(self):
+        accepted = self.prepare_mutation()
+        with self.recreate_with_the_same_file_stat("source:recreated"):
+            handler, _, arguments = self.mutation_cases()[0]
+            result = handler(arguments)
+        self.assertNotIn("error", result, result)
+        current = self.read()
+        self.assertIsNot(current, accepted)
+        self.assertTrue(current.has_node("source:recreated"))
+        self.assertTrue(current.has_node("source:new"))
+
+    def test_first_lock_does_not_accept_a_source_replaced_while_creating_it(self):
+        self.prepare_mutation()
+        real_open = os.open
+        inodes = []
+
+        def replace_then_open(path, flags, *args, **kwargs):
+            if str(path) == f"{self.path}.lock" and flags & os.O_CREAT and not inodes:
+                inodes.append(self.path.stat().st_ino)
+                self.path.unlink()
+                self.write_source("source:recreated")
+                inodes.append(self.path.stat().st_ino)
+            return real_open(path, flags, *args, **kwargs)
+
+        handler, _, arguments = self.mutation_cases()[0]
+        with patch("semantica.context._graph_cache.os.open", new=replace_then_open):
+            result = handler(arguments)
+        self.assertEqual(len(inodes), 2)
+        self.assertNotEqual(*inodes)
+        self.assertNotIn("error", result, result)
+        current = self.read()
+        self.assertTrue(current.has_node("source:recreated"))
+        self.assertTrue(current.has_node("source:new"))
+
+    def test_source_recreated_right_after_a_save_is_not_adopted_as_own_revision(self):
+        accepted = self.prepare_mutation()
+        handler, _, arguments = self.mutation_cases()[0]
+        real_save = ContextGraph.save_to_file
+        recreated = []
+
+        def save_then_recreate(graph, path, *args, **kwargs):
+            real_save(graph, path, *args, **kwargs)
+            if graph is accepted and not recreated:
+                recreated.append(None)
+                recreation = self.recreate_with_the_same_file_stat("source:external")
+                recreation.__enter__()
+                self.addCleanup(recreation.__exit__, None, None, None)
+
+        with patch.object(ContextGraph, "save_to_file", new=save_then_recreate):
+            result = handler(arguments)
+        self.assertEqual(len(recreated), 1)
+        self.assertNotIn("error", result, result)
+        current = self.read()
+        self.assertIsNot(current, accepted)
+        self.assertTrue(current.has_node("source:external"))
+
+    @contextlib.contextmanager
+    def recreate_with_the_same_file_stat(self, node_id):
+        """Recreate the source so that only its directory reveals the change.
+
+        Reusing an inode within one timestamp tick (#2341) cannot be forced
+        portably, so the recreated file reports the previous file's stat until
+        it is replaced again.
+        """
+        previous = self.path.stat()
+        directory = self.path.parent.stat()
+        self.path.unlink()
+        self.write_source(node_id)
+        recreated = self.path.stat()
+        moved = directory.st_mtime_ns + 1_000_000_000
+        os.utime(self.path.parent, ns=(moved, moved))
+        real_stat = os.stat
+        real_fstat = os.fstat
+
+        def coincide(result):
+            same_file = os.path.samestat(result, recreated)
+            return previous if same_file else result
+
+        with (
+            patch(
+                "semantica.context._graph_cache.os.stat",
+                new=lambda *args, **kwargs: coincide(real_stat(*args, **kwargs)),
+            ),
+            patch(
+                "semantica.context._graph_cache.os.fstat",
+                new=lambda *args, **kwargs: coincide(real_fstat(*args, **kwargs)),
+            ),
+        ):
+            yield
 
     def test_auto_reload_off_does_not_create_lock_file(self):
         handler, _, _ = self.mutation_cases()[0]

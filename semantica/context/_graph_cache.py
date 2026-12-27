@@ -56,6 +56,10 @@ def _release_os_lock(fd: int) -> None:
     )
 
 
+def _lock_path_for(path: str) -> str:
+    return f"{os.path.abspath(path)}.lock"
+
+
 @contextlib.contextmanager
 def graph_file_lock(path: str) -> Iterator[None]:
     """Acquire an exclusive, re-entrant lock on a sibling file for ``path``.
@@ -77,7 +81,7 @@ def graph_file_lock(path: str) -> Iterator[None]:
         yield
         return
 
-    lock_path = f"{os.path.abspath(path)}.lock"
+    lock_path = _lock_path_for(path)
     parent = os.path.dirname(lock_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -123,6 +127,10 @@ class _FileRevision(NamedTuple):
     directory_modified_ns: int
     directory_changed_ns: int
 
+    def same_file(self, other: "_FileRevision") -> bool:
+        """Compare the file's own stat, leaving out its directory's timestamps."""
+        return self[:5] == other[:5]
+
 
 class _PersistedGraphCache:
     """Publish a replacement graph only after a complete, stable native load.
@@ -141,10 +149,15 @@ class _PersistedGraphCache:
         self._reload_required = False
 
     @staticmethod
-    def _revision_from_stat(source: os.stat_result, path: str) -> _FileRevision:
+    def _revision_from_stat(
+        source: os.stat_result,
+        path: str,
+        directory: Optional[os.stat_result] = None,
+    ) -> _FileRevision:
         if not stat.S_ISREG(source.st_mode):
             raise OSError("The configured graph source is not a regular file.")
-        directory = os.stat(os.path.dirname(os.path.abspath(path)) or os.curdir)
+        if directory is None:
+            directory = os.stat(os.path.dirname(os.path.abspath(path)) or os.curdir)
         return _FileRevision(
             source.st_dev,
             source.st_ino,
@@ -211,9 +224,50 @@ class _PersistedGraphCache:
         self._reload_required = False
         return candidate
 
+    def prepare_lock_file(self, path: str) -> None:
+        """Create a missing lock file without discarding an unchanged graph.
+
+        Creating ``<path>.lock`` changes the directory timestamps that belong
+        to the revision, exactly as recreating the source would. The accepted
+        revision therefore moves to the new timestamps only when the source is
+        proven to be the same file: it is held open meanwhile, so its inode
+        cannot be reused, and a recreated source cannot match its stat. In any
+        other case the revision stays as it is and the next check reloads.
+        """
+        accepted = self.revision
+        if (
+            not path
+            or self.path != path
+            or accepted is None
+            or self._reload_required
+            or os.path.exists(_lock_path_for(path))
+        ):
+            return
+        try:
+            # Checked before opening, because opening a FIFO could disturb it.
+            if self._revision_from_stat(os.stat(path), path) != accepted:
+                return
+            source = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+            try:
+                if self._revision_from_stat(os.fstat(source), path) != accepted:
+                    return
+                os.close(os.open(_lock_path_for(path), os.O_CREAT | os.O_RDWR, 0o600))
+                # The directory is read before the path, so a replacement that
+                # lands after this line still shows up as a newer directory.
+                moved = self._revision_from_stat(os.fstat(source), path)
+                current = self._revision_from_stat(os.stat(path), path)
+                if moved.same_file(accepted) and current.same_file(accepted):
+                    self.revision = moved
+            finally:
+                os.close(source)
+        except OSError:
+            # Taking the lock or reading the source reports the actual problem.
+            return
+
     def save_graph(self, graph: Any, path: str) -> None:
         """Refuse a newer source and reload from disk after any save failure."""
         try:
+            self.prepare_lock_file(path)
             with graph_file_lock(path):
                 if (
                     graph is not self.graph
@@ -234,11 +288,11 @@ class _PersistedGraphCache:
                 saved = getattr(graph, "_last_saved_stat", None)
                 if (
                     isinstance(saved, tuple)
-                    and len(saved) == 2
+                    and len(saved) == 3
                     and saved[0] == os.path.abspath(path)
-                    and isinstance(saved[1], os.stat_result)
+                    and all(isinstance(item, os.stat_result) for item in saved[1:])
                 ):
-                    self.revision = self._revision_from_stat(saved[1], path)
+                    self.revision = self._revision_from_stat(saved[1], path, saved[2])
                 else:
                     self._reload_required = True
         except Exception:

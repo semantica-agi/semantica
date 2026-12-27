@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Cross-process graph file lock and descriptor-based revision tracking for MCP auto-reload** (#2404) by @barrosohub
   - `semantica/context/_graph_cache.py` adds a re-entrant `graph_file_lock()` helper using a sibling `<SEMANTICA_KG_PATH>.lock` file (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows), held across reload, mutation, and save in all mutating handlers of both `semantica_mcp.mcp` and `semantica.mcp_server` when `SEMANTICA_KG_AUTO_RELOAD=true`
-  - `ContextGraph.save_to_file()` records the stat of the descriptor it actually wrote (`os.fstat(fd)` after `os.replace` on POSIX; `os.stat(tmp_path)` before `os.replace` on non-POSIX), so `_PersistedGraphCache.save_graph()` no longer adopts another process's concurrent replacement as its own revision
+  - `ContextGraph.save_to_file()` records the stat of the descriptor it actually wrote (`os.fstat(fd)` after `os.replace` on POSIX; `os.stat(tmp_path)` before `os.replace` on non-POSIX), so `_PersistedGraphCache.save_graph()` no longer adopts another process's concurrent replacement as its own revision. The directory's stat is captured with it, because the directory timestamps are part of the revision
+  - Creating the lock file changes those directory timestamps, so `_PersistedGraphCache.prepare_lock_file()` keeps the cached graph only when the source is proven to be the same file; otherwise the next operation reloads it
 
 ### Fixed
 

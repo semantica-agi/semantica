@@ -136,6 +136,8 @@ def _graph_mutation_lock() -> Any:
     ):
         from semantica.context._graph_cache import graph_file_lock
 
+        if _graph_cache is not None:
+            _graph_cache.prepare_lock_file(path)
         return graph_file_lock(path)
     return contextlib.nullcontext()
 
