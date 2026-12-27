@@ -672,6 +672,76 @@ class GraphSession:
         with self._lock:
             return self.annotations.pop(annotation_id, None) is not None
 
+    def restore_annotations(self, annotations: List[Dict[str, Any]]) -> Dict[str, int]:
+        """Restore annotations from an exported JSON payload (#2408).
+
+        Annotations live only in this session, so a JSON export is the only
+        way to carry them across a restart; the import side used to ignore
+        them. Each entry is validated against the shape the REST API stores
+        and against the graph: an entry that is not an object, has no string
+        ``node_id`` or ``content``, or references a node the session does not
+        hold is skipped and counted. ``annotation_id`` and ``created_at`` are
+        kept when present so an export/import round trip is stable; a missing
+        id is generated and a missing timestamp set to now, as
+        ``add_annotation`` does.
+
+        Two failure modes the response schema (``AnnotationResponse``)
+        enforces are repaired rather than skipped, so a bad field cannot
+        take the whole annotations listing down: non-string tag elements are
+        dropped (``tags`` is auxiliary, the annotation itself stays valid),
+        and a stored ``annotation_id`` that already belongs to a *different*
+        node is not reused -- reusing it would silently move the existing
+        annotation -- it gets a fresh id instead. An id on the same node is
+        kept, so re-importing an export overwrites rather than duplicates.
+
+        Restoring is additive in both import modes, matching how
+        ``replace_nodes_and_edges`` keeps annotations on surviving nodes.
+
+        Returns:
+            Counts: ``restored`` and ``skipped``.
+        """
+        restored = 0
+        skipped = 0
+        with self._lock:
+            node_ids = set(self.graph.nodes)
+            for item in annotations:
+                if not isinstance(item, dict):
+                    skipped += 1
+                    continue
+                node_id = item.get("node_id")
+                if not isinstance(node_id, str) or not node_id:
+                    skipped += 1
+                    continue
+                if not isinstance(item.get("content"), str):
+                    skipped += 1
+                    continue
+                if node_id not in node_ids:
+                    skipped += 1
+                    continue
+                record = dict(item)
+                ann_id = record.get("annotation_id")
+                if not isinstance(ann_id, str) or not ann_id:
+                    ann_id = str(uuid.uuid4())
+                else:
+                    existing = self.annotations.get(ann_id)
+                    if existing is not None and existing.get("node_id") != node_id:
+                        # The id belongs to another node's annotation. Take
+                        # a fresh one rather than silently relocating it.
+                        ann_id = str(uuid.uuid4())
+                record["annotation_id"] = ann_id
+                if not isinstance(record.get("created_at"), str):
+                    record["created_at"] = datetime.now(timezone.utc).isoformat()
+                tags = record.get("tags")
+                if isinstance(tags, list):
+                    record["tags"] = [t for t in tags if isinstance(t, str)]
+                else:
+                    record["tags"] = []
+                if not isinstance(record.get("visibility"), str):
+                    record["visibility"] = "public"
+                self.annotations[ann_id] = record
+                restored += 1
+        return {"restored": restored, "skipped": skipped}
+
     def _bump_graph_revision_locked(self) -> None:
         self._graph_revision += 1
         self._cached_embeddings = None
@@ -823,6 +893,28 @@ class GraphSession:
                 for edge in edges
             ],
         }
+
+    def build_json_snapshot(self, node_ids: Optional[list] = None) -> dict:
+        """Capture the JSON export payload and annotations under one lock.
+
+        ``build_graph_dict`` and ``get_annotations`` each hold the lock per
+        read, so an export that called them separately could interleave with
+        a concurrent request: a node added and annotated between the two
+        reads would ship its annotation without its node, and the JSON
+        import would then skip that annotation as dangling. Taking the lock
+        once across both reads makes the snapshot atomic (#2408 review).
+        The lock is reentrant, so the underlying helpers keep working.
+
+        When a node subset is requested, annotations follow it, as the
+        entities and edges do.
+        """
+        with self._lock:
+            graph_dict = self.build_graph_dict(node_ids)
+            annotations = self.get_annotations()
+            if node_ids:
+                id_set = set(node_ids)
+                annotations = [a for a in annotations if a.get("node_id") in id_set]
+            return {**graph_dict, "annotations": annotations}
 
     def resolve_path_edge_ids(self, path_nodes: List[str]) -> List[str]:
         if len(path_nodes) < 2:

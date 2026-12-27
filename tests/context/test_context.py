@@ -81,6 +81,62 @@ class TestContextModule(unittest.TestCase):
         self.assertEqual(similar[0]["text"], "Python programming language")
         self.assertIn("similarity", similar[0])
 
+    def test_entity_linker_find_by_text_matches_registered_nodes(self):
+        linker = EntityLinker(
+            knowledge_graph={
+                "nodes": [
+                    {
+                        "id": "lang_python",
+                        "content": "Python programming language",
+                        "type": "Technology",
+                    },
+                    {
+                        "id": "lang_rust",
+                        "content": "Rust systems language",
+                        "type": "Technology",
+                    },
+                ]
+            }
+        )
+        uri_py = linker.assign_uri(
+            "lang_python", "Python programming language", "Technology"
+        )
+        linker.assign_uri("lang_rust", "Rust systems language", "Technology")
+
+        matches = linker.find_by_text("python programming language", threshold=0.5)
+
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["entity_id"], "lang_python")
+        self.assertEqual(matches[0]["uri"], uri_py)
+        self.assertEqual(matches[0]["text"], "Python programming language")
+        self.assertEqual(matches[0]["type"], "Technology")
+        self.assertEqual(matches[0]["similarity"], 1.0)
+
+    def test_entity_linker_find_by_text_sorts_by_similarity_descending(self):
+        linker = EntityLinker(
+            knowledge_graph={
+                "nodes": [
+                    {
+                        "id": "partial",
+                        "content": "Python language",
+                        "type": "Technology",
+                    },
+                    {
+                        "id": "exact",
+                        "content": "Python programming language",
+                        "type": "Technology",
+                    },
+                ]
+            }
+        )
+        linker.assign_uri("partial", "Python language", "Technology")
+        linker.assign_uri("exact", "Python programming language", "Technology")
+
+        matches = linker.find_by_text("Python programming language", threshold=0.5)
+
+        self.assertEqual([m["entity_id"] for m in matches], ["exact", "partial"])
+        self.assertGreater(matches[0]["similarity"], matches[1]["similarity"])
+
     # --- ContextGraph Tests ---
     def test_context_graph_operations(self):
         graph = ContextGraph()

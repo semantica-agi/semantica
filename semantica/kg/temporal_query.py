@@ -314,49 +314,59 @@ class TemporalGraphQuery:
                 safe_relationships,
                 key=lambda item: self._sort_key(item[1]),
             )
+            active_start = None
+            active_end = None
             for index, (current, current_start, current_end) in enumerate(ordered):
                 current_id = current.get("id") or self._relationship_key(current)
-                if index > 0:
-                    _, previous_start, previous_end = ordered[index - 1]
-                    if self._range_overlaps_bounds(
-                        current_start or datetime.min.replace(tzinfo=timezone.utc),
-                        current_end if isinstance(current_end, datetime) else datetime.max.replace(tzinfo=timezone.utc),
-                        previous_start,
-                        previous_end,
-                    ):
-                        warnings_list.append(
-                            asdict(
-                                TemporalConsistencyIssue(
-                                    message="Relationship overlaps another relationship with the same edge and type.",
-                                    fact_id=current_id,
-                                    issue_type="overlapping_same_edge",
-                                )
+                if index == 0:
+                    active_start, active_end = current_start, current_end
+                    continue
+
+                if self._range_overlaps_bounds(
+                    current_start or datetime.min.replace(tzinfo=timezone.utc),
+                    current_end if isinstance(current_end, datetime) else datetime.max.replace(tzinfo=timezone.utc),
+                    active_start,
+                    active_end,
+                ):
+                    warnings_list.append(
+                        asdict(
+                            TemporalConsistencyIssue(
+                                message="Relationship overlaps another relationship with the same edge and type.",
+                                fact_id=current_id,
+                                issue_type="overlapping_same_edge",
                             )
                         )
-                    elif (
-                        isinstance(previous_end, datetime)
-                        and current_start
-                        and self._compare_times(current_start, previous_end) > 0
-                    ):
-                        warnings_list.append(
-                            asdict(
-                                TemporalConsistencyIssue(
-                                    message="Relationship restarts after a temporal gap.",
-                                    fact_id=current_id,
-                                    issue_type="gap_after_restart",
-                                )
+                    )
+                elif (
+                    isinstance(active_end, datetime)
+                    and current_start
+                    and self._compare_times(current_start, active_end) > 0
+                ):
+                    warnings_list.append(
+                        asdict(
+                            TemporalConsistencyIssue(
+                                message="Relationship restarts after a temporal gap.",
+                                fact_id=current_id,
+                                issue_type="gap_after_restart",
                             )
                         )
-                    elif current_start and previous_start and self._compare_times(current_start, previous_start) == 0:
-                        warnings_list.append(
-                            asdict(
-                                TemporalConsistencyIssue(
-                                    message="Relationship interval overlaps another interval on the same edge.",
-                                    fact_id=current_id,
-                                    issue_type="overlapping_same_edge",
-                                )
+                    )
+                elif current_start and active_start and self._compare_times(current_start, active_start) == 0:
+                    warnings_list.append(
+                        asdict(
+                            TemporalConsistencyIssue(
+                                message="Relationship interval overlaps another interval on the same edge.",
+                                fact_id=current_id,
+                                issue_type="overlapping_same_edge",
                             )
                         )
+                    )
+
+                if isinstance(active_end, datetime) and (
+                    not isinstance(current_end, datetime)
+                    or self._compare_times(current_end, active_end) > 0
+                ):
+                    active_start, active_end = current_start, current_end
 
         return TemporalConsistencyReport(errors=errors, warnings=warnings_list)
 
