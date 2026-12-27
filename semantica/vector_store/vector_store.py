@@ -804,10 +804,16 @@ class VectorStore:
         Args:
             query_vector: Query vector
             k: Number of results to return
-            **options: Search options
+            **options: Search options. On the in-memory backend, an optional
+                ``filter`` dict restricts candidate vectors by metadata before
+                ranking (using exact, range, or list matching).
 
         Returns:
             List of search results with scores
+
+        Raises:
+            ValidationError: If ``filter`` on the in-memory backend is not a
+                dict or ``None``.
         """
         # Delegate to backend store if available
         if self._backend_store:
@@ -832,6 +838,10 @@ class VectorStore:
         )
 
         try:
+            metadata_filter = options.pop("filter", None)
+            if metadata_filter is not None and not isinstance(metadata_filter, dict):
+                raise ValidationError("filter must be a dict")
+
             if not self.vectors:
                 self.progress_tracker.stop_tracking(
                     tracking_id, status="completed", message="No vectors to search"
@@ -848,6 +858,24 @@ class VectorStore:
                 snapshot_vectors = list(self.vectors.values())
                 snapshot_keys = list(self.vectors.keys())
                 snapshot_metadata = dict(self.metadata)
+
+            if metadata_filter:
+                filtered = [
+                    (vec, key)
+                    for vec, key in zip(snapshot_vectors, snapshot_keys)
+                    if _matches_filter(
+                        snapshot_metadata.get(key) or {}, metadata_filter
+                    )
+                ]
+                if not filtered:
+                    self.progress_tracker.stop_tracking(
+                        tracking_id,
+                        status="completed",
+                        message="No vectors matched filter",
+                    )
+                    return []
+                snapshot_vectors = [vec for vec, _ in filtered]
+                snapshot_keys = [key for _, key in filtered]
 
             # Use retriever for similarity search
             self.progress_tracker.update_tracking(
