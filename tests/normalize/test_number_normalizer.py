@@ -34,6 +34,9 @@ class TestNumberNormalizer(unittest.TestCase):
         self.assertEqual(self.normalizer.normalize_number("1,234"), 1234)
         self.assertEqual(self.normalizer.normalize_number("1,234,567"), 1234567)
 
+    def test_normalize_number_scientific_comma_exponent(self):
+        self.assertEqual(self.normalizer.normalize_number("1e1,2"), 1e12)
+
     def test_normalize_quantity(self):
         result = self.normalizer.normalize_quantity("5 kg")
         self.assertEqual(result["value"], 5.0)

@@ -59,7 +59,7 @@ def _normalize_decimal_separators(number: str) -> str:
             mantissa = f"{integer}.{fraction}"
         else:
             mantissa = mantissa.replace(",", "")
-    return mantissa + exponent
+    return mantissa + exponent.replace(",", "")
 
 
 class NumberNormalizer:
