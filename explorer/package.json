@@ -52,7 +52,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.0",
-    "jsdom": "^26.1.0",
+    "jsdom": "^31.3.0",
     "tsx": "^4.23.16",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.76.0",
