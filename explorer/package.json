@@ -38,7 +38,7 @@
     "vis-timeline": "^8.6.1"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.6",
+    "@babel/core": "^8.1.9",
     "@eslint/js": "^10.0.1",
     "@testing-library/react": "^16.3.3",
     "@types/babel__core": "^7.20.5",
