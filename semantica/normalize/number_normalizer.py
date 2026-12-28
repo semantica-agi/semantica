@@ -39,6 +39,29 @@ from ..utils.logging import get_logger
 from ..utils.progress_tracker import get_progress_tracker
 
 
+def _normalize_decimal_separators(number: str) -> str:
+    """Turn a decimal comma into a point and drop thousands separators."""
+    mantissa, exponent = number, ""
+    for index, char in enumerate(number):
+        if char in "eE":
+            mantissa, exponent = number[:index], number[index:]
+            break
+
+    last_comma = mantissa.rfind(",")
+    if last_comma != -1:
+        fraction = mantissa[last_comma + 1 :]
+        dot_before = "." in mantissa[:last_comma]
+        decimal_comma = (fraction.isdigit() and len(fraction) <= 2) or (
+            dot_before and not any(sep in fraction for sep in ".,")
+        )
+        if decimal_comma:
+            integer = mantissa[:last_comma].replace(".", "").replace(",", "")
+            mantissa = f"{integer}.{fraction}"
+        else:
+            mantissa = mantissa.replace(",", "")
+    return mantissa + exponent
+
+
 class NumberNormalizer:
     """
     Number and quantity normalization coordinator.
@@ -118,17 +141,27 @@ class NumberNormalizer:
                 f"Unsupported number input type: {type(number_input)}"
             )
 
-        # Remove formatting characters
-        cleaned = number_input.replace(",", "").replace(" ", "").strip()
+        # Remove spaces and currency symbols, keeping the separators until
+        # the decimal comma rule has seen them.
+        cleaned = number_input.replace(" ", "").strip()
 
         # Remove currency symbols
         for symbol in self.currency_normalizer.currency_symbols:
             if symbol in cleaned:
                 cleaned = cleaned.replace(symbol, "")
 
-        # Handle percentages
-        if "%" in cleaned:
+        # Strip the percent sign before reading the separators.
+        is_percent = "%" in cleaned
+        if is_percent:
             cleaned = cleaned.replace("%", "")
+
+        # A comma is a decimal separator when it is the last separator and is
+        # followed by one or two digits, or when a dot appeared earlier as a
+        # thousands separator. Otherwise commas group thousands.
+        cleaned = _normalize_decimal_separators(cleaned)
+
+        # Handle percentages
+        if is_percent:
             value = float(cleaned) / 100
             return value
 
