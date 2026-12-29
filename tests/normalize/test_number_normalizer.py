@@ -30,6 +30,18 @@ class TestNumberNormalizer(unittest.TestCase):
                     self.normalizer.normalize_number(value), expected
                 )
 
+    def test_normalize_number_long_decimal_comma(self):
+        cases = {
+            "1,2345": 1.2345,
+            "0,1234": 0.1234,
+            "3,14159": 3.14159,
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertAlmostEqual(
+                    self.normalizer.normalize_number(value), expected
+                )
+
     def test_normalize_number_keeps_comma_grouping(self):
         self.assertEqual(self.normalizer.normalize_number("1,234"), 1234)
         self.assertEqual(self.normalizer.normalize_number("1,234,567"), 1234567)

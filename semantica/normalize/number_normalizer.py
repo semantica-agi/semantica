@@ -51,7 +51,7 @@ def _normalize_decimal_separators(number: str) -> str:
     if last_comma != -1:
         fraction = mantissa[last_comma + 1 :]
         dot_before = "." in mantissa[:last_comma]
-        decimal_comma = (fraction.isdigit() and len(fraction) <= 2) or (
+        decimal_comma = (fraction.isdigit() and len(fraction) != 3) or (
             dot_before and not any(sep in fraction for sep in ".,")
         )
         if decimal_comma:
@@ -156,8 +156,9 @@ class NumberNormalizer:
             cleaned = cleaned.replace("%", "")
 
         # A comma is a decimal separator when it is the last separator and is
-        # followed by one or two digits, or when a dot appeared earlier as a
-        # thousands separator. Otherwise commas group thousands.
+        # followed by a digit run whose length is not three, or when a dot
+        # appeared earlier as a thousands separator. Otherwise commas group
+        # thousands.
         cleaned = _normalize_decimal_separators(cleaned)
 
         # Handle percentages
