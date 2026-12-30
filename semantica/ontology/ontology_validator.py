@@ -291,8 +291,10 @@ def _run_pyshacl(
 class ValidationResult:
     """Result of an ontology validation operation."""
     valid: bool = True
-    consistent: bool = True
-    satisfiable: bool = True
+    # None means the check did not run, so callers do not read a pass
+    # for something that was never examined.
+    consistent: Optional[bool] = None
+    satisfiable: Optional[bool] = None
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
 
@@ -363,7 +365,8 @@ class OntologyValidator:
 
         Args:
             ontology: Ontology dictionary or path to ontology file (JSON or YAML)
-            **kwargs: Extra options accepted for caller compatibility and ignored
+            **kwargs: check_consistency / check_satisfiability override the
+                constructor flags for this call; other options are ignored
 
         Returns:
             ValidationResult object. ``valid`` is False when any error was
@@ -392,10 +395,12 @@ class OntologyValidator:
 
             classes, _properties = self._validate_structure(data, result)
 
-            if self.check_consistency:
+            if kwargs.get("check_consistency", self.check_consistency):
+                result.consistent = True
                 self._check_consistency(classes, result)
 
-            if self.check_satisfiability:
+            if kwargs.get("check_satisfiability", self.check_satisfiability):
+                result.satisfiable = True
                 self._check_satisfiability(classes, result)
 
             if result.errors:
@@ -532,7 +537,7 @@ class OntologyValidator:
         """Check that parents, disjointness, domains and ranges resolve to known classes."""
         for name, entry in classes.items():
             for field_name in ("parent", "subClassOf", "subclassOf", "parent_class"):
-                if field_name not in entry:
+                if entry.get(field_name) is None:
                     continue
                 refs = _reference_names(entry[field_name])
                 if refs is None:
@@ -675,6 +680,13 @@ class OntologyValidator:
 
         for name in classes:
             group = {name} | self._ancestors(name, parents)
+            if any(member in disjoint.get(member, set()) for member in group):
+                result.satisfiable = False
+                result.errors.append(
+                    f"Class '{name}' is unsatisfiable: it is declared "
+                    "disjoint with itself or with one of its ancestors."
+                )
+                continue
             conflict = None
             for first in sorted(group):
                 for second in sorted(group):

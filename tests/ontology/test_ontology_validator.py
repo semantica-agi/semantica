@@ -165,6 +165,38 @@ class TestOntologyValidatorIssue2313(unittest.TestCase):
         self.assertFalse(result["satisfiable"])
         self.assertTrue(result["errors"])
 
+    def test_unrun_checks_report_none_not_true(self):
+        result = OntologyValidator(check_consistency=False).validate(_valid())
+        self.assertIsNone(result.consistent)
+        self.assertTrue(result.satisfiable)
+        missing = OntologyValidator().validate("/nonexistent/ontology.ttl")
+        self.assertFalse(missing.valid)
+        self.assertIsNone(missing.consistent)
+        self.assertIsNone(missing.satisfiable)
+
+    def test_per_call_flags_override_constructor(self):
+        result = OntologyValidator().validate(
+            _contradictory(), check_consistency=False, check_satisfiability=False
+        )
+        self.assertIsNone(result.consistent)
+        self.assertIsNone(result.satisfiable)
+
+    def test_root_class_with_parent_none_is_valid(self):
+        ontology = {
+            "classes": [{"name": "Person", "parent": None}],
+            "properties": [],
+        }
+        result = OntologyValidator().validate(ontology)
+        self.assertTrue(result.valid, result.errors)
+
+    def test_self_disjoint_class_is_unsatisfiable(self):
+        ontology = {
+            "classes": [{"name": "C", "disjoint_with": ["C"]}],
+            "properties": [],
+        }
+        result = OntologyValidator().validate(ontology)
+        self.assertFalse(result.satisfiable)
+
 
 if __name__ == "__main__":
     unittest.main()
