@@ -98,7 +98,7 @@ Decision provenance and audit trails aren't the product. They fall out of that s
 - **Graph Analytics:** Centrality, community detection, link prediction, and shortest-path queries over the graph you just built
 - **Polyglot Graph Storage:** RDF (Oxigraph, Blazegraph, Jena, RDF4J) and Labeled Property Graphs (Neo4j, FalkorDB, AGE, Neptune), plus vector stores, all swappable without touching your code
 - **Visualization:** Explore any graph, ontology, or timeline in an interactive browser workbench
-- **Drop-in Integrations:** Agno, CrewAI, and LangChain support, a full MCP server, a CLI, a REST API, and plugins across major editors
+- **Drop-in Integrations:** Agno, CrewAI, LangChain, and AutoGen support, a full MCP server, a CLI, a REST API, and plugins across major editors
 
 ---
 
@@ -1209,7 +1209,7 @@ Start with `semantica`, verify with `doctor`, build a graph, and explore the com
 
 ## Integrations
 
-Native plugin bundles for Claude Code, Cursor, Codex, Windsurf, Cline, Continue, VS Code, OpenClaw, and pi; a full-featured MCP server for any MCP-compatible client; a comprehensive REST API; and first-class Agno, CrewAI, and LangChain support for agentic frameworks. Every major LLM provider is already supported via `semantica.llms` and LiteLLM: OpenAI, Anthropic, Gemini, Mistral, Llama, Groq, Cohere, Azure, Bedrock, Ollama, DeepSeek, HuggingFace, and more.
+Native plugin bundles for Claude Code, Cursor, Codex, Windsurf, Cline, Continue, VS Code, OpenClaw, and pi; a full-featured MCP server for any MCP-compatible client; a comprehensive REST API; and first-class Agno, CrewAI, LangChain, and AutoGen support for agentic frameworks. Every major LLM provider is already supported via `semantica.llms` and LiteLLM: OpenAI, Anthropic, Gemini, Mistral, Llama, Groq, Cohere, Azure, Bedrock, Ollama, DeepSeek, HuggingFace, and more.
 
 MCP setup takes 30 seconds — see [MCP Server](#mcp-server) below.
 
@@ -1338,6 +1338,11 @@ MCP setup takes 30 seconds — see [MCP Server](#mcp-server) below.
 <strong>LangChain</strong><br/>
 <sub>First-class · <code>pip install semantica[langchain]</code></sub>
 </td>
+<td align="center" width="12.5%">
+<a href="https://github.com/microsoft/autogen"><img src="https://github.com/microsoft.png?size=120" alt="AutoGen" width="48" height="48" /></a><br/>
+<strong>AutoGen</strong><br/>
+<sub>First-class · <code>pip install semantica[autogen]</code></sub>
+</td>
 </tr>
 <tr>
 <th colspan="8" align="left">Already Supported via REST API &amp; MCP</th>
@@ -1351,11 +1356,6 @@ MCP setup takes 30 seconds — see [MCP Server](#mcp-server) below.
 <td align="center" width="12.5%">
 <a href="https://github.com/run-llama/llama_index"><img src="https://github.com/run-llama.png?size=120" alt="LlamaIndex" width="48" height="48" /></a><br/>
 <strong>LlamaIndex</strong><br/>
-<sub>REST API · MCP</sub>
-</td>
-<td align="center" width="12.5%">
-<a href="https://github.com/microsoft/autogen"><img src="https://github.com/microsoft.png?size=120" alt="AutoGen" width="48" height="48" /></a><br/>
-<strong>AutoGen</strong><br/>
 <sub>REST API · MCP</sub>
 </td>
 <td align="center" width="12.5%">
@@ -1376,11 +1376,6 @@ MCP setup takes 30 seconds — see [MCP Server](#mcp-server) below.
 <td align="center" width="12.5%">
 <a href="https://github.com/run-llama/llama_index"><img src="https://github.com/run-llama.png?size=120" alt="LlamaIndex" width="48" height="48" /></a><br/>
 <strong>LlamaIndex</strong><br/>
-<sub>Dedicated toolkit</sub>
-</td>
-<td align="center" width="12.5%">
-<a href="https://github.com/microsoft/autogen"><img src="https://github.com/microsoft.png?size=120" alt="AutoGen" width="48" height="48" /></a><br/>
-<strong>AutoGen</strong><br/>
 <sub>Dedicated toolkit</sub>
 </td>
 <td align="center" width="12.5%">
@@ -1561,6 +1556,7 @@ pip install "semantica[vectorstore-all]"    # All vector stores (Qdrant, Pinecon
 pip install "semantica[agno]"               # Agno multi-agent integration
 pip install "crewai>=0.80.0"                # CrewAI integration (no semantica extra — see integrations/crewai/README.md)
 pip install "semantica[langchain]"          # LangChain / LangGraph integration
+pip install "semantica[autogen]"            # AutoGen integration (not part of [all])
 pip install "semantica[llm-all]"            # All LLM provider clients
 pip install "semantica[graph-neo4j]"        # Neo4j graph store (LPG)
 pip install "semantica[graph-falkordb]"     # FalkorDB graph store (LPG)

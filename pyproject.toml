@@ -263,6 +263,9 @@ agno = ["agno>=1.0.0"]
 # risk assessment — but semantica will not pull it in transitively.
 langchain = ["langchain-core>=0.3.0"]
 google-adk = ["google-adk>=1.27.0"]
+# Kept out of `all`: autogen-core pins `protobuf~=5.29.3`, which would hold every
+# other dependency in the bundle back to protobuf 5. See also [tool.uv] conflicts.
+autogen = ["autogen-core>=0.7.5"]
 
 # ---- Verification ----
 # The Oxigraph-backed engine behind integrations/open_ontologies. Pure Python,
@@ -357,6 +360,11 @@ include = ["semantica*", "integrations*", "semantica_mcp*"]
 # which is unchanged in 4.0.0. Drop this once the connector lifts its cap.
 override-dependencies = [
   "oauthlib>=4.0.1",
+]
+# Lock `autogen` (protobuf 5.29.x) separately from `all`, so that its protobuf
+# pin does not downgrade the locked versions of every other extra.
+conflicts = [
+  [{ extra = "autogen" }, { extra = "all" }],
 ]
 
 [tool.black]
