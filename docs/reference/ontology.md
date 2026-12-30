@@ -21,7 +21,7 @@ icon: "sitemap"
 | `OntologyGenerator` | Auto-generate ontologies from KG data (5-stage pipeline) |
 | `LLMOntologyGenerator` | LLM-powered ontology generation for complex domains |
 | `SHACLGenerator` | Generate SHACL shapes from an ontology or KG schema |
-| `OntologyValidator` | Validate any graph against SHACL shapes: returns `SHACLValidationReport` |
+| `OntologyValidator` | Structural checks on an ontology dict, returning `ValidationResult`. Its `consistent` and `satisfiable` flags are placeholders and always `True` |
 | `OntologyQualityGate` | Run deterministic ontology/KG quality checks for CI |
 | `OWLGenerator` | Serialize ontologies to Turtle, RDF/XML, JSON-LD |
 | `NamespaceManager` | IRI generation, prefix management, and namespace binding |
@@ -151,16 +151,25 @@ ontology  = generator.generate_ontology({
 Generate SHACL shapes from an ontology and validate any graph against them:
 
 ```python
-from semantica.ontology import SHACLGenerator, OntologyValidator, SHACLValidationReport, SHACLViolation
+from semantica.ontology import (
+    OntologyEngine,
+    SHACLGenerator,
+    SHACLValidationReport,
+    SHACLViolation,
+)
 
-# Generate shapes from ontology
+engine = OntologyEngine(base_uri="https://example.org/ontology/")
+
+# Generate shapes from the ontology. serialize() takes the SHACLGraph, which
+# is a plain dataclass and carries no methods of its own.
 generator  = SHACLGenerator()
 shapes     = generator.generate(ontology)
-shapes_ttl = shapes.serialize(format="turtle")
+shapes_ttl = generator.serialize(shapes, format="turtle")
 
-# Validate a graph against the shapes
-validator = OntologyValidator()
-report: SHACLValidationReport = validator.validate_graph(kg, ontology=ontology)
+# Validate a graph against those shapes. Pass shacl= to reuse shapes you
+# already hold, or ontology= to have them generated for this call -- passing
+# both, or neither, raises ValueError.
+report: SHACLValidationReport = engine.validate_graph(kg, shacl=shapes_ttl)
 
 if not report.conforms:
     violation: SHACLViolation
@@ -169,6 +178,23 @@ if not report.conforms:
         print(f"  Node: {violation.focus_node}")
         print(f"  Path: {violation.result_path}")
 ```
+
+`validate_graph` needs the `shacl` extra (`pip install semantica[shacl]`) and
+raises `ImportError` without it.
+
+`generate` returns a `SHACLGraph` dataclass — `node_shapes`, `prefixes`,
+`class_iris`, `property_iris` — which you can inspect directly. Serializing it
+is `generator.serialize(shapes, ...)`, not `shapes.serialize(...)`:
+`SHACLGraph` has no methods.
+
+`engine.to_shacl(ontology, format="turtle")` does both steps in one call and
+returns the same string, for when you do not need the `SHACLGraph` itself.
+`engine.export_shacl(ontology, path)` writes it to a file.
+
+`OntologyValidator` is a different check: it takes an ontology rather than a
+graph, and its structural pass only adds warnings for missing `classes` and
+`properties` keys. Its `consistent` and `satisfiable` flags are not computed —
+they are left at `True` — so do not read them as a reasoning result.
 
 ### Validation Report Fields
 
@@ -212,9 +238,9 @@ generator.export_owl(ontology, path="ontology.json", format="json-ld")
 from semantica.ontology import NamespaceManager
 
 ns = NamespaceManager(base_uri="https://example.org/")
-ns.register("ex",     "https://example.org/")
-ns.register("schema", "https://schema.org/")
-ns.register("owl",    "http://www.w3.org/2002/07/owl#")
+ns.register_namespace("ex",     "https://example.org/")
+ns.register_namespace("schema", "https://schema.org/")
+ns.register_namespace("owl",    "http://www.w3.org/2002/07/owl#")
 
 # Generate IRIs for classes and properties
 class_iri    = ns.generate_class_iri("Person")

@@ -1,4 +1,4 @@
-"""Regression tests for SemanticChunker source offset tracking."""
+"""Regression tests for SemanticChunker source offsets, sizes and overlap."""
 
 import re
 from types import SimpleNamespace
@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from semantica.split.semantic_chunker import SemanticChunker
+from semantica.utils.exceptions import ValidationError
 
 
 def _assert_chunks_match_source(text: str, chunks) -> None:
@@ -152,3 +153,89 @@ def test_spacy_chunking_offsets_match_source_with_newlines(with_char_offsets, ov
     for prev, curr in zip(chunks, chunks[1:]):
         assert curr.start_index > prev.start_index
         assert curr.end_index > prev.end_index
+
+
+def _chunk_with(text, nlp=None, **config):
+    chunker = SemanticChunker(**config)
+    chunker.nlp = nlp
+    return chunker.chunk(text)
+
+
+@pytest.mark.parametrize(
+    "paragraph_length, chunk_size, overlap, expected",
+    [
+        # Overlap trimmed from 50 to the 38 characters that still fit.
+        (60, 100, 50, [(0, 60), (22, 122), (84, 184)]),
+        # Overlap longer than each paragraph must not repeat the whole chunk.
+        (10, 20, 19, [(0, 10), (2, 22), (14, 34)]),
+        # Overlap that already fits is left alone.
+        (60, 100, 20, [(0, 60), (40, 122), (102, 184)]),
+        # No room for any overlap: start at the paragraph itself.
+        (20, 21, 5, [(0, 20), (22, 42), (44, 64)]),
+        # Oversized paragraphs are still emitted whole, without overlap.
+        (30, 20, 5, [(0, 30), (32, 62), (64, 94)]),
+    ],
+    ids=["trimmed", "no-full-repeat", "fits", "no-room", "oversized"],
+)
+def test_overlap_respects_chunk_size(paragraph_length, chunk_size, overlap, expected):
+    text = "\n\n".join(letter * paragraph_length for letter in "ABC")
+
+    chunks = _chunk_with(text, chunk_size=chunk_size, chunk_overlap=overlap)
+
+    _assert_chunks_match_source(text, chunks)
+    assert [(c.start_index, c.end_index) for c in chunks] == expected
+
+
+def test_overlap_resumes_after_oversized_paragraph():
+    text = "\n\n".join(["A" * 10, "B" * 50, "C" * 10])
+
+    chunks = _chunk_with(text, chunk_size=20, chunk_overlap=5)
+
+    assert [c.text for c in chunks] == ["A" * 10, "B" * 50, "BBBBB\n\n" + "C" * 10]
+
+
+def test_spacy_overlap_respects_chunk_size():
+    text = " ".join(letter * 59 + "." for letter in "ABC")
+
+    chunks = _chunk_with(
+        text, nlp=_make_mock_nlp(), chunk_size=100, chunk_overlap=50
+    )
+
+    _assert_chunks_match_source(text, chunks)
+    assert [(c.start_index, c.end_index) for c in chunks] == [
+        (0, 60),
+        (21, 121),
+        (82, 182),
+    ]
+
+
+@pytest.mark.parametrize(
+    "config, message",
+    [
+        ({"chunk_size": 20, "chunk_overlap": 20}, "less than chunk_size"),
+        ({"chunk_size": 20, "chunk_overlap": 21}, "less than chunk_size"),
+        ({"chunk_overlap": 1000}, "less than chunk_size"),
+        ({"chunk_overlap": -1}, "non-negative"),
+        ({"chunk_size": 0}, "must be positive"),
+        ({"chunk_size": -5, "chunk_overlap": 0}, "must be positive"),
+    ],
+)
+def test_invalid_size_or_overlap_rejected(config, message):
+    with pytest.raises(ValidationError, match=message):
+        SemanticChunker(**config)
+
+
+@pytest.mark.parametrize(
+    "config, expected",
+    [
+        ({}, 200),
+        ({"chunk_size": 201}, 200),
+        ({"chunk_size": 200}, 40),
+        ({"chunk_size": 100}, 20),
+        ({"chunk_size": 1}, 0),
+        ({"chunk_size": 100, "chunk_overlap": None}, 20),
+        ({"chunk_size": 100, "chunk_overlap": 0}, 0),
+    ],
+)
+def test_default_overlap_is_valid_for_chunk_size(config, expected):
+    assert SemanticChunker(**config).chunk_overlap == expected

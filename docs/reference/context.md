@@ -191,8 +191,9 @@ icon: "brain"
         max_expansion_hops=3,
     )
 
-    # Load a pre-built knowledge graph
-    context.load_graph("company_kg.json")
+    # Load a pre-built knowledge graph. Persistence lives on the graph
+    # itself, not on AgentContext.
+    context.knowledge_graph.load_from_file("company_kg.json")
 
     # Multi-hop GraphRAG retrieval
     results = context.retrieve(

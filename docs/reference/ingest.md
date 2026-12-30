@@ -341,22 +341,36 @@ result = ingest("ontology.ttl")             # -> {"ontology": OntologyData}
     from semantica.ingest import EmailIngestor
     import os
 
-    ingestor = EmailIngestor(
-        protocol="imap",
-        host="imap.gmail.com",
+    ingestor = EmailIngestor()
+
+    # Server and credentials belong to connect_imap, not the constructor.
+    # Use connect_pop3(server, port, username, password) for POP3.
+    ingestor.connect_imap(
+        "imap.gmail.com",
         port=993,
-        use_ssl=True,
         username=os.getenv("EMAIL_USER"),
         password=os.getenv("EMAIL_PASS"),
-        folder="INBOX",
-        attachment_types=[".pdf", ".docx", ".txt"],
-        include_thread_analysis=True,
-        max_emails=500,
     )
-    emails = ingestor.ingest()
+
+    try:
+        # Mailbox, limit and filters are arguments of ingest_mailbox
+        emails = ingestor.ingest_mailbox(
+            "INBOX",
+            max_emails=500,
+            unread_only=True,
+        )
+        threads = ingestor.analyze_threads(emails)
+    finally:
+        ingestor.disconnect()
     ```
 
-    Requires `beautifulsoup4`: `pip install beautifulsoup4`.
+    `connect_imap` must run before `ingest_mailbox`, which otherwise raises
+    `ProcessingError: IMAP client not connected`. The constructor takes a
+    `config` dict and arbitrary keywords, so connection settings passed there
+    are accepted and never used.
+
+    Reading an HTML email body requires `beautifulsoup4`:
+    `pip install 'semantica[documents]'`.
   </Tab>
   <Tab title="Cloud Storage">
     ### CloudStorageIngestor

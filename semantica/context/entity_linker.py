@@ -663,7 +663,9 @@ class EntityLinker:
                 for node in nodes:
                     if node.get("id") == entity_id:
                         node_content = node.get("content", "")
-                        similarity = self._calculate_similarity(text, node_content)
+                        similarity = self._calculate_text_similarity(
+                            text.lower(), node_content.lower()
+                        )
                         if similarity >= threshold:
                             results.append(
                                 {

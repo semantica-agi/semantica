@@ -14,6 +14,14 @@ of these examples raised ``AttributeError`` on its first parser call::
     DOCXParser.extract_sections/_metadata     -> parse()["sections"]/[...]
     ExcelParser.parse_sheet                   -> extract_sheet
 
+Two more survived in ``semantica/parse/__init__.py``, which this sweep used to
+skip, together with three examples that passed a URL to a parser that never
+fetches::
+
+    WebParser.parse_html                      -> parse_web_content
+    StructuredDataParser.parse_json           -> parse_data
+    parse_web_content("https://example.com")  -> a local page, or HTML text
+
 The sweep below reads the docstrings themselves, so it fails if a documented
 call names an attribute the class does not have -- the shape of the original
 bug. It is deliberately static: ``semantica.parse`` imports without any
@@ -45,8 +53,13 @@ _CALL_RE = re.compile(r"\b(\w+)\.(\w+)\s*\(")
 
 
 def _modules():
-    """Every ``semantica.parse`` submodule, by dotted name."""
-    return sorted(
+    """Every ``semantica.parse`` module, the package's own docstring included.
+
+    ``__init__.py`` was excluded when this sweep was written, which is how the
+    package's front-door example kept calling ``WebParser.parse_html`` and
+    ``StructuredDataParser.parse_json`` after every submodule was corrected.
+    """
+    return ["semantica.parse"] + sorted(
         f"semantica.parse.{p.stem}"
         for p in _PARSE_DIR.glob("*.py")
         if p.stem != "__init__"
@@ -118,6 +131,55 @@ def test_sweep_sees_the_parse_examples():
         for call in _documented_calls(importlib.import_module(name))
     ]
     assert len(checked) >= 20, f"only {len(checked)} documented calls found"
+
+
+def _example_sources(doc):
+    """Every ``>>>`` statement in a docstring, under any heading.
+
+    Unlike :func:`_example_statements` this does not look for an
+    ``Example Usage:`` block, so it also reaches the ``Examples:`` blocks of
+    individual functions.
+    """
+    return [e.source for e in doctest.DocTestParser().get_examples(doc)]
+
+
+def _positional_url_arguments(statement):
+    """Yield URL string literals passed positionally in ``statement``."""
+    try:
+        tree = ast.parse(statement)
+    except SyntaxError:
+        return
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            for arg in node.args:
+                if (
+                    isinstance(arg, ast.Constant)
+                    and isinstance(arg.value, str)
+                    and arg.value.startswith(("http://", "https://"))
+                ):
+                    yield arg.value
+
+
+@pytest.mark.parametrize("module_name", _modules())
+def test_no_example_passes_a_url_as_content(module_name):
+    """No example may pass a URL positionally: nothing in this package fetches.
+
+    ``parse_web_content("https://example.com")`` raises nothing -- it returns
+    ``HTMLData(text="https://example.com", links=[])``, the URL echoed back as
+    though it were the page, so an attribute check cannot see the mistake and
+    neither can a reader. A URL as a *keyword* (``base_url=``) is fine.
+    """
+    module = importlib.import_module(module_name)
+    offenders = [
+        (statement.strip(), url)
+        for doc in _docstrings(module)
+        for statement in _example_sources(doc)
+        for url in _positional_url_arguments(statement)
+    ]
+    assert not offenders, "\n".join(
+        f"{module_name}: {url} passed as content -- in: {statement}"
+        for statement, url in offenders
+    )
 
 
 def test_json_parser_example_runs(tmp_path, monkeypatch):
