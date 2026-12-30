@@ -179,8 +179,8 @@ def _persist(store: Any) -> Any:
     """
     path = os.environ.get("SEMANTICA_VECTOR_PATH", "").strip()
     if not path:
-        db_path = getattr(getattr(store, "_backend_store", None), "db_path", None)
-        return True if db_path and db_path != ":memory:" else None
+        in_file = store.config.get("db_path") != ":memory:"
+        return True if store.backend == "sqlite" and in_file else None
     try:
         store.save(path)
     except Exception as exc:
