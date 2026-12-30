@@ -1,5 +1,5 @@
 """
-Shared AutoGen availability probe and graph search helpers.
+Shared AutoGen availability probe and graph helpers.
 
 ``autogen-core`` is probed once here, instead of once per module, so the
 exported ``AUTOGEN_AVAILABLE`` flag always describes the whole integration.
@@ -7,8 +7,10 @@ exported ``AUTOGEN_AVAILABLE`` flag always describes the whole integration.
 
 from __future__ import annotations
 
+import asyncio
 import re
-from typing import Any, Dict, List, Optional
+from collections import deque
+from typing import Any, Callable, Dict, List, Optional
 
 from semantica.utils.logging import get_logger
 
@@ -29,14 +31,66 @@ except ImportError:  # pragma: no cover - exercised only without autogen
     logger.debug(AUTOGEN_IMPORT_ERROR)
 
 
+async def run_in_thread(
+    func: Callable[..., Any], cancellation_token: Any, *args: Any
+) -> Any:
+    """Run a graph read off the event loop, honouring cancellation.
+
+    Cancelling stops the wait and drops work still queued. A read that has
+    already started runs to completion and its result is discarded.
+    """
+    future = asyncio.ensure_future(asyncio.to_thread(func, *args))
+    if cancellation_token is not None:
+        cancellation_token.link_future(future)
+    return await future
+
+
 def is_active(graph: Any, node_id: str) -> bool:
     """Whether a node exists and is inside its validity window.
 
-    ``ContextGraph.query`` and ``get_neighbors`` also return retracted and
-    expired nodes, which must not be presented to an agent as current.
+    ``ContextGraph.query`` also returns retracted and expired nodes, which must
+    not be presented to an agent as current.
     """
     node = graph.nodes.get(node_id)
     return node is not None and node.is_active()
+
+
+def active_neighbors(graph: Any, node_id: str, hops: int) -> List[Dict[str, Any]]:
+    """Nodes reachable from ``node_id`` using only active edges and nodes.
+
+    ``ContextGraph.get_neighbors`` ignores validity windows, so it follows
+    retracted edges and walks through retracted nodes.
+
+    Args:
+        graph: A semantica.context.ContextGraph instance.
+        node_id: Node to start from.
+        hops: Maximum number of outgoing edges to follow.
+
+    Returns:
+        Dicts with ``id``, ``relationship`` and ``hop``, nearest first.
+    """
+    neighbors: List[Dict[str, Any]] = []
+    visited = {node_id}
+    queue = deque([(node_id, 0)])
+    with graph._lock:
+        while queue:
+            current_id, hop = queue.popleft()
+            if hop >= hops:
+                continue
+            for edge in graph._adjacency.get(current_id, []):
+                target_id = edge.target_id
+                if (
+                    target_id in visited
+                    or not edge.is_active()
+                    or not is_active(graph, target_id)
+                ):
+                    continue
+                visited.add(target_id)
+                queue.append((target_id, hop + 1))
+                neighbors.append(
+                    {"id": target_id, "relationship": edge.edge_type, "hop": hop + 1}
+                )
+    return neighbors
 
 
 def search_nodes(

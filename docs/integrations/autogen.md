@@ -45,7 +45,7 @@ Requires `autogen-core >= 0.7.5`, which pins protobuf to 5.29.x. For that reason
     | `hops` | `1` | Edge expansion depth; `0` disables it |
     | `min_score` | `0.0` | Minimum fraction of query words a match must contain |
 
-    Matching is by keyword, not by embedding. Retracted and expired nodes are never recalled. Text, markdown and JSON content are supported.
+    Matching is by keyword, not by embedding. Retracted and expired nodes are never recalled, and retracted and expired edges are never followed. Text, markdown and JSON content are supported.
   </Tab>
   <Tab title="Agent tools">
     ```python

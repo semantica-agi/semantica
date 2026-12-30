@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **AutoGen integration** (#1519) by @RonitGandhi
-  - `integrations.autogen.SemanticaMemory` implements AutoGen's `Memory` protocol on a `ContextGraph`: stored memories and existing graph knowledge are recalled together and expanded along graph edges, retracted and expired nodes are skipped, and `clear()` removes only the memories written under that instance's name
+  - `integrations.autogen.SemanticaMemory` implements AutoGen's `Memory` protocol on a `ContextGraph`: stored memories and existing graph knowledge are recalled together and expanded along graph edges, retracted and expired nodes and edges are skipped, and `clear()` removes only the memories written under that instance's name
   - `SemanticaKGTool` and `SemanticaDecisionTool` expose graph and decision-log search as AutoGen `BaseTool`s
   - New `autogen` extra (`autogen-core>=0.7.5`). It is not part of `all`, because `autogen-core` pins protobuf to 5.29.x. See `docs/integrations/autogen.md`
 

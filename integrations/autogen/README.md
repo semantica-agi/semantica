@@ -53,7 +53,8 @@ asyncio.run(main())
   graph knowledge, then follows outgoing edges for `hops` steps.
 - Matching is by keyword (`ContextGraph.query`), not by embedding. Raise
   `min_score` to drop nodes that match only a few words of the query.
-- Retracted and expired nodes are never recalled.
+- Retracted and expired nodes are never recalled, and retracted and expired edges
+  are never followed.
 - Agents can share a graph. `clear()` only purges memories written under the same
   `name`, so give each memory its own; one is generated if you omit it.
 - Text, markdown and JSON content are supported. Images and bytes raise `TypeError`.

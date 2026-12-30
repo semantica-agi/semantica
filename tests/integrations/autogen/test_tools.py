@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 
 import pytest
 
@@ -73,6 +74,40 @@ def test_tool_errors_are_json():
     assert "error" in error
     error = _run(SemanticaDecisionTool(None), QueryDecisionsInput(query="q"))
     assert "error" in error
+
+
+@pytest.mark.parametrize(
+    "tool_class, args, method",
+    [
+        (SemanticaKGTool, QueryGraphInput(query="Alice"), "query"),
+        (SemanticaDecisionTool, QueryDecisionsInput(query="Alice"), "query"),
+        (SemanticaDecisionTool, QueryDecisionsInput(), "get_decision_insights"),
+    ],
+)
+def test_cancelling_a_tool_call_stops_waiting(
+    graph, monkeypatch, tool_class, args, method
+):
+    token = pytest.importorskip("autogen_core").CancellationToken()
+    started, release = threading.Event(), threading.Event()
+
+    def slow(*_):
+        started.set()
+        release.wait(5)
+        return []
+
+    monkeypatch.setattr(graph, method, slow)
+
+    async def scenario():
+        task = asyncio.create_task(tool_class(graph).run(args, token))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            token.cancel()
+            done, _ = await asyncio.wait({task}, timeout=2)
+            assert done and task.cancelled()
+        finally:
+            release.set()
+
+    asyncio.run(scenario())
 
 
 def test_tools_satisfy_autogen_contract(graph):

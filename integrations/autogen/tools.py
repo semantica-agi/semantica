@@ -5,13 +5,12 @@ agents that look things up on demand.
 
 from __future__ import annotations
 
-import asyncio
 import json
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-from ._shared import AUTOGEN_AVAILABLE, search_nodes
+from ._shared import AUTOGEN_AVAILABLE, run_in_thread, search_nodes
 
 
 class QueryGraphInput(BaseModel):
@@ -73,8 +72,12 @@ class SemanticaKGTool(_KGToolBase):  # type: ignore[misc]
         """Return matching nodes as JSON, or ``{"error": ...}`` on failure."""
         try:
             return _json(
-                await asyncio.to_thread(
-                    search_nodes, self.graph, args.query, args.limit
+                await run_in_thread(
+                    search_nodes,
+                    cancellation_token,
+                    self.graph,
+                    args.query,
+                    args.limit,
                 )
             )
         except Exception as exc:
@@ -110,10 +113,19 @@ class SemanticaDecisionTool(_DecisionToolBase):  # type: ignore[misc]
         try:
             if args.query:
                 return _json(
-                    await asyncio.to_thread(
-                        search_nodes, self.graph, args.query, args.limit, "decision"
+                    await run_in_thread(
+                        search_nodes,
+                        cancellation_token,
+                        self.graph,
+                        args.query,
+                        args.limit,
+                        "decision",
                     )
                 )
-            return _json(await asyncio.to_thread(self.graph.get_decision_insights))
+            return _json(
+                await run_in_thread(
+                    self.graph.get_decision_insights, cancellation_token
+                )
+            )
         except Exception as exc:
             return _json({"error": str(exc)})

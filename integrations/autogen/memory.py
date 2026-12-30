@@ -12,9 +12,15 @@ import asyncio
 import json
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
-from ._shared import AUTOGEN_AVAILABLE, AUTOGEN_IMPORT_ERROR, is_active, search_nodes
+from ._shared import (
+    AUTOGEN_AVAILABLE,
+    AUTOGEN_IMPORT_ERROR,
+    active_neighbors,
+    run_in_thread,
+    search_nodes,
+)
 
 # ---------------------------------------------------------------------------
 # Optional: AutoGen core
@@ -48,14 +54,6 @@ def _content_text(content: Any) -> str:
         "SemanticaMemory supports text, markdown and JSON content, "
         f"got {type(content).__name__}"
     )
-
-
-async def _run(func: Callable[..., Any], cancellation_token: Any, *args: Any) -> Any:
-    """Run a graph operation off the event loop, honouring cancellation."""
-    future = asyncio.ensure_future(asyncio.to_thread(func, *args))
-    if cancellation_token is not None:
-        cancellation_token.link_future(future)
-    return await future
 
 
 class SemanticaMemory(_Memory):  # type: ignore[misc]
@@ -97,12 +95,20 @@ class SemanticaMemory(_Memory):  # type: ignore[misc]
     async def add(self, content: Any, cancellation_token: Any = None) -> None:
         """Store a ``MemoryContent`` as a graph node.
 
+        Cancelling the token before the write starts stores nothing. A write
+        that has already started completes and ``add`` returns normally, so
+        a stored memory is never reported as cancelled. Cancelling the awaiting
+        task directly, instead of the token, does not give that guarantee.
+
         Raises:
+            asyncio.CancelledError: If the token was cancelled before the write.
             TypeError: If the content is an image or bytes.
             ValueError: If the content is blank.
         """
         _require_autogen()
-        await _run(self._add, cancellation_token, content)
+        # Not linked to the token: cancelling the wait cannot stop the thread.
+        if not await asyncio.to_thread(self._add, content, cancellation_token):
+            raise asyncio.CancelledError()
 
     async def query(
         self, query: Any, cancellation_token: Any = None, **kwargs: Any
@@ -121,7 +127,7 @@ class SemanticaMemory(_Memory):  # type: ignore[misc]
         """
         _require_autogen()
         text = _content_text(getattr(query, "content", query))
-        results = await _run(self._query, cancellation_token, text)
+        results = await run_in_thread(self._query, cancellation_token, text)
         return MemoryQueryResult(results=results)
 
     async def update_context(self, model_context: Any) -> Any:
@@ -151,17 +157,20 @@ class SemanticaMemory(_Memory):  # type: ignore[misc]
 
         Other graph content, including other instances' memories, is kept.
         """
-        await _run(self._clear, None)
+        await asyncio.to_thread(self._clear)
 
     async def close(self) -> None:
         """No-op: the caller owns the graph."""
 
     # -- synchronous graph work, run in a worker thread ---------------------
-    def _add(self, content: Any) -> None:
+    def _add(self, content: Any, cancellation_token: Any) -> bool:
+        """Store the content; return False if cancelled before the write."""
         text = _content_text(content.content)
         if not text.strip():
             raise ValueError("SemanticaMemory cannot store blank content")
         mime_type = content.mime_type
+        if cancellation_token is not None and cancellation_token.is_cancelled():
+            return False
         self.graph.add_node(
             f"memory_{uuid.uuid4().hex}",
             MEMORY_NODE_TYPE,
@@ -173,6 +182,7 @@ class SemanticaMemory(_Memory):  # type: ignore[misc]
             # Nested so that user keys cannot collide with node fields.
             user_metadata=dict(content.metadata or {}),
         )
+        return True
 
     def _query(self, text: str) -> List[Any]:
         hits = [
@@ -189,8 +199,8 @@ class SemanticaMemory(_Memory):  # type: ignore[misc]
             for node_id in list(found):
                 neighbors = [
                     n
-                    for n in self.graph.get_neighbors(node_id, hops=self.hops)
-                    if n["id"] not in found and is_active(self.graph, n["id"])
+                    for n in active_neighbors(self.graph, node_id, self.hops)
+                    if n["id"] not in found
                 ]
                 for neighbor in neighbors[: self.top_k]:
                     found[neighbor["id"]] = {

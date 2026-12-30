@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 
 import pytest
 
@@ -109,6 +110,42 @@ def test_retracted_nodes_are_not_recalled(graph):
     assert [r.metadata["node_id"] for r in results] == ["alice"]
 
 
+@pytest.mark.parametrize("closed", ["retracted", "expired"])
+def test_inactive_edges_are_not_followed(graph, closed):
+    graph.add_node("alice", "person", content="Alice")
+    graph.add_node("apollo", "project", content="Apollo")
+    past = "2020-01-01T00:00:00+00:00"
+    graph.add_edge(
+        "alice", "apollo", "works_on", valid_until=past if closed == "expired" else None
+    )
+    if closed == "retracted":
+        assert graph.retract_edge(graph.edges[0].edge_id, at=past)
+    results = _query(SemanticaMemory(graph), "Alice")
+    assert [r.metadata["node_id"] for r in results] == ["alice"]
+
+    # A second, active edge to the same node is still followed.
+    graph.add_edge("alice", "apollo", "advises")
+    results = _query(SemanticaMemory(graph), "Alice")
+    assert [r.metadata.get("relationship") for r in results] == [None, "advises"]
+
+
+def test_expansion_does_not_pass_through_inactive_nodes(graph):
+    for node_id in ("alice", "apollo", "budget"):
+        graph.add_node(node_id, "topic", content=node_id)
+    graph.add_edge("alice", "apollo", "works_on")
+    graph.add_edge("apollo", "budget", "has")
+    memory = SemanticaMemory(graph, hops=2)
+    results = _query(memory, "alice")
+    assert [r.metadata.get("hop") for r in results] == [None, 1, 2]
+
+    graph.retract_node("apollo", at="2020-01-01T00:00:00+00:00")
+    # Reopen the edges, so that only the node itself is inactive.
+    for edge in graph.edges:
+        edge.valid_until = None
+    results = _query(memory, "alice")
+    assert [r.metadata["node_id"] for r in results] == ["alice"]
+
+
 def test_clear_only_removes_own_memories(graph):
     graph.add_node("alice", "person", content="Alice fact")
     first, second = SemanticaMemory(graph), SemanticaMemory(graph)
@@ -175,6 +212,33 @@ def test_cancelled_token_stops_add(graph):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(scenario())
     assert not graph.nodes
+
+
+def test_cancelling_a_started_add_reports_the_stored_memory(graph, monkeypatch):
+    started, release = threading.Event(), threading.Event()
+    add_node = graph.add_node
+
+    def slow_add_node(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return add_node(*args, **kwargs)
+
+    monkeypatch.setattr(graph, "add_node", slow_add_node)
+
+    async def scenario():
+        token = CancellationToken()
+        task = asyncio.create_task(SemanticaMemory(graph).add(_text("Alice"), token))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            token.cancel()
+            await asyncio.sleep(0.05)
+            assert not task.done()
+        finally:
+            release.set()
+        await task
+
+    asyncio.run(scenario())
+    assert len(graph.nodes) == 1
 
 
 def test_assistant_agent_uses_memory_and_tool(graph):
