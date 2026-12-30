@@ -637,6 +637,15 @@ class TestSqliteBackend(unittest.TestCase):
         self.assertEqual(removed["status"], "removed")
         self.assertEqual(get_vector_store().count(), 0)
 
+    def test_sqlite_reports_whether_the_write_is_durable(self):
+        doc = {"content": make_doc("alpha"), "source": "docS", "authority": "official"}
+        self.assertIs(handle_store_document(doc)["persisted"], True)
+        self.assertIs(handle_remove_document({"source": "docS"})["persisted"], True)
+
+        os.environ["SEMANTICA_VECTOR_DB_PATH"] = ":memory:"
+        reset_vector_store()
+        self.assertIsNone(handle_store_document(doc)["persisted"])
+
     def test_sqlite_multi_document_isolation(self):
         handle_store_document(
             {
