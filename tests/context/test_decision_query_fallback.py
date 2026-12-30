@@ -366,6 +366,38 @@ class TestDecisionQueryFallback:
         ent_res = query.find_by_entity("mix_entity")
         assert [d.decision_id for d in ent_res] == ["d_late", "d_mid", "d_early"]
 
+    def test_sorting_boundary_year_overflow_timestamps(self, graph, recorder, query):
+        """Boundary timestamps that overflow UTC conversion must sort without crashing."""
+        neg_offset = timezone(timedelta(hours=-5))
+        pos_offset = timezone(timedelta(hours=5))
+        d_max = Decision(
+            decision_id="d_max_overflow",
+            category="boundary_cat", scenario="max", reasoning="r", outcome="ok",
+            confidence=0.8, timestamp=datetime(9999, 12, 31, 23, 59, 59, tzinfo=neg_offset),
+            decision_maker="agent",
+        )
+        d_min = Decision(
+            decision_id="d_min_overflow",
+            category="boundary_cat", scenario="min", reasoning="r", outcome="ok",
+            confidence=0.8, timestamp=datetime(1, 1, 1, 0, 0, 0, tzinfo=pos_offset),
+            decision_maker="agent",
+        )
+        d_mid = Decision(
+            decision_id="d_mid_normal",
+            category="boundary_cat", scenario="mid", reasoning="r", outcome="ok",
+            confidence=0.8, timestamp=datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc),
+            decision_maker="agent",
+        )
+        _store(recorder, d_min, entities=["boundary_entity"])
+        _store(recorder, d_mid, entities=["boundary_entity"])
+        _store(recorder, d_max, entities=["boundary_entity"])
+
+        cat_res = query.find_by_category("boundary_cat")
+        assert [d.decision_id for d in cat_res] == ["d_max_overflow", "d_mid_normal", "d_min_overflow"]
+
+        ent_res = query.find_by_entity("boundary_entity")
+        assert [d.decision_id for d in ent_res] == ["d_max_overflow", "d_mid_normal", "d_min_overflow"]
+
     def test_multi_hop_reasoning_finds_connected_decisions(self, graph, recorder, query):
         """multi_hop_reasoning undirected BFS must find decisions via incoming edges."""
         d = _make_decision()

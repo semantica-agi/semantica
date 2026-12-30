@@ -102,11 +102,18 @@ except ImportError:
 
 
 _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
+_MAX_UTC = datetime.max.replace(tzinfo=timezone.utc)
 
 
 def _timestamp_sort_key(decision: Decision) -> datetime:
     """Return a UTC-aware datetime sort key for a Decision."""
-    return to_utc_datetime(decision.timestamp) or _EPOCH
+    try:
+        return to_utc_datetime(decision.timestamp) or _EPOCH
+    except OverflowError:
+        ts = decision.timestamp
+        if isinstance(ts, datetime) and ts.year >= 9999:
+            return _MAX_UTC
+        return _EPOCH
 
 
 class DecisionQuery:
@@ -617,8 +624,8 @@ class DecisionQuery:
             LIMIT $limit
             """
             results = self.graph_store.execute_query(query, {
-                "start": start,
-                "end": end,
+                "start": start_utc,
+                "end": end_utc,
                 "limit": limit
             })
             results = self._extract_records(results)
