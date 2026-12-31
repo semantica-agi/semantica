@@ -45,14 +45,18 @@ def _read_graph_summary(uri: str) -> dict:
 
 def _read_decisions_list(uri: str) -> dict:
     try:
+        from ..tools.decisions import _get_decision_field
+
         graph = get_graph()
         nodes = list(graph.find_nodes(node_type="decision"))
         decisions = [
             {
                 "id": n.get("id"),
-                "category": n.get("category"),
-                "outcome": n.get("outcome"),
-                "scenario": str(n.get("scenario", ""))[:120],
+                # find_nodes() nests decision fields under metadata, not at the
+                # top level; resolve them the same way query_decisions does.
+                "category": _get_decision_field(n, "category"),
+                "outcome": _get_decision_field(n, "outcome"),
+                "scenario": str(_get_decision_field(n, "scenario") or "")[:120],
             }
             for n in nodes[:50]
         ]
