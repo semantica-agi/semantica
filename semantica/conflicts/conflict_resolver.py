@@ -574,12 +574,16 @@ class ConflictResolver:
             # source, so fall back to comparing the raw values in that case.
             most_recent_idx = 0
             for i, raw in enumerate(raw_timestamps):
-                if i == 0:
+                if raw is None:
+                    continue
+                current = raw_timestamps[most_recent_idx]
+                if current is None:
+                    most_recent_idx = i
                     continue
                 try:
-                    is_newer = raw > raw_timestamps[most_recent_idx]
+                    is_newer = raw > current
                 except TypeError:
-                    is_newer = str(raw) > str(raw_timestamps[most_recent_idx])
+                    is_newer = str(raw) > str(current)
                 if is_newer:
                     most_recent_idx = i
 
