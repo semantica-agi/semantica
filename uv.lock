@@ -4779,14 +4779,14 @@ wheels = [
 
 [[package]]
 name = "ohi-sdk"
-version = "0.18.7"
+version = "0.19.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/06/5c/cee8e47ee660980436b51926a0b3014aada7836320cc4a7747a28ad49750/ohi_sdk-0.18.7.tar.gz", hash = "sha256:07d04d8b525244a3e8629e02b7da8ee50653547e994b06890cb7f0ed30a394f9", size = 30205, upload-time = "2026-11-22T20:30:44.951Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ba/89/9f28f8b900238f0886158c456ebb49e86cdc97ae06e3a24770ed594d741d/ohi_sdk-0.19.3.tar.gz", hash = "sha256:88602c8ea58f6bff7cec5e01501aa3116f516f0834e5f85f51cc6b06e877b8ed", size = 31951, upload-time = "2026-12-19T00:12:18.487Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/41/5c/aa86a91d749ec467d966373ce852843ae847fb9d41733b8cfbb4d55ee991/ohi_sdk-0.18.7-py3-none-any.whl", hash = "sha256:cd7231f10d3a760d3e3f9e5307935f77b3bec2ac60e8ee3412bbc0ebb401eb10", size = 19564, upload-time = "2026-11-22T20:30:43.802Z" },
+    { url = "https://files.pythonhosted.org/packages/df/21/c2c243b09dce6f70a44c7755796208ceeb725c18aa60a2a222af24155889/ohi_sdk-0.19.3-py3-none-any.whl", hash = "sha256:c84996382b1e9ff42d1d7ca9bf63e3fe915f7c377532524d8704bf8a379b79bc", size = 20574, upload-time = "2026-12-19T00:12:17.253Z" },
 ]
 
 [[package]]
@@ -7412,7 +7412,7 @@ requires-dist = [
     { name = "neo4j", marker = "extra == 'graph-neo4j'", specifier = ">=5.0.0" },
     { name = "networkx", specifier = ">=2.8.0" },
     { name = "numpy", specifier = ">=2.0.2" },
-    { name = "ohi-sdk", marker = "extra == 'ingest-ohi'", specifier = ">=0.18.7,<0.19" },
+    { name = "ohi-sdk", marker = "extra == 'ingest-ohi'", specifier = ">=0.18.7,<0.20" },
     { name = "ollama", marker = "extra == 'llm-ollama'", specifier = ">=0.1.0" },
     { name = "onnxruntime", marker = "extra == 'embeddings-local'", specifier = ">=1.20.1" },
     { name = "open-ontologies-lite", marker = "extra == 'open-ontologies'", specifier = ">=0.5.0" },
@@ -9137,7 +9137,7 @@ wheels = [
 
 [[package]]
 name = "zeep"
-version = "4.3.3"
+version = "5.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
@@ -9148,9 +9148,9 @@ dependencies = [
     { name = "requests-file" },
     { name = "requests-toolbelt" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7e/c2/e06e5f177d818d0fc34fcbe2f98c175af2cba63b7d90f4bfcb6fe360d343/zeep-4.3.3.tar.gz", hash = "sha256:99d5059f92f721020998695fd9c85289ccb03ec5a2398ad49c6dbe43f19cfb94", size = 167372, upload-time = "2026-06-18T17:17:58.994Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/29/f6/55b38ac3955508662e112e9ae2cdf6b74c65f2a63a21f2aa9e7878b2b741/zeep-5.0.0.tar.gz", hash = "sha256:d8b0a97861dd59b1dc31c58b82a500b07a584e82f7668d5955d995f2527bc5b3", size = 171756, upload-time = "2026-12-11T17:01:34.448Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b5/87/5c1d29f52fc32da98b75dc8a681cd0de78c9cfd5c10493cd7fb730e1d4b0/zeep-4.3.3-py3-none-any.whl", hash = "sha256:5adfae35582848819f8bb97b6ea9f1a34a2d4851a539f830e14dbab09961dd18", size = 102054, upload-time = "2026-06-18T17:17:57.223Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/ad/894c2d6408f49e6f5be1dad968f03111515cadaa92b40852aca7d89744bf/zeep-5.0.0-py3-none-any.whl", hash = "sha256:a4999880b11e9efb45dd4446bbd4252a49dfcbdee77c238d02ecde214c8cd979", size = 103185, upload-time = "2026-12-11T17:01:33.051Z" },
 ]
 
 [[package]]
