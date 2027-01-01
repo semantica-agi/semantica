@@ -17,6 +17,7 @@ from unittest.mock import patch
 import semantica.mcp_server as legacy
 import semantica_mcp.mcp.session as session
 from semantica.context import ContextGraph
+from semantica.context._graph_cache import _PersistedGraphCache
 
 
 class _GraphSourceFreshness:
@@ -89,6 +90,16 @@ class _GraphSourceFreshness:
         self.assertEqual(self.path.stat().st_size, previous.st_size)
         os.utime(self.path, ns=(previous.st_atime_ns, previous.st_mtime_ns))
         self.assertEqual(read().find_node("source:original")["content"], "After!")
+
+    def test_recreated_source_with_identical_metadata_is_not_the_same_revision(self):
+        self.write_source()
+        self.read()
+        # A same-size file recreated within one timestamp tick can reuse the inode.
+        revision = _PersistedGraphCache._revision(str(self.path))
+        with patch.object(_PersistedGraphCache, "_revision", return_value=revision):
+            self.path.unlink()
+            self.write_source("source:repaired")
+            self.assertTrue(self.read().has_node("source:repaired"))
 
     def test_unchanged_source_reuses_the_accepted_graph_without_loading_or_writing(
         self,
@@ -497,10 +508,14 @@ class _GraphSourceFreshness:
     def test_successful_save_needs_no_verification_read(self):
         accepted = self.prepare_mutation()
         handler, _, arguments = self.mutation_cases()[0]
-        with patch(
-            "semantica.context._graph_cache.open",
-            create=True,
-            side_effect=AssertionError("No verification read"),
+        # Outside the racy window, metadata alone confirms the accepted revision.
+        with (
+            patch("semantica.context._graph_cache._RACY_WINDOW_NS", 0),
+            patch(
+                "semantica.context._graph_cache.open",
+                create=True,
+                side_effect=AssertionError("No verification read"),
+            ),
         ):
             result = handler(arguments)
         self.assertNotIn("error", result, result)
