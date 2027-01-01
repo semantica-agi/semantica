@@ -48,12 +48,16 @@ def handle_export_graph(args: dict) -> dict:
             return {"format": "json", "data": payload}
 
         if fmt in ("csv",):
+            from .graph import _node_label
+
             nodes = list(graph.find_nodes())
             rows = []
             for n in nodes:
                 rows.append(",".join([
                     str(n.get("id", "")),
-                    str(n.get("label", "")),
+                    # find_nodes() nests the label under metadata, not at the
+                    # top level, so read it the same way search_graph does.
+                    _node_label(n),
                     str(n.get("type", "")),
                 ]))
             header = "id,label,type"
