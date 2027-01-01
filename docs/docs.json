@@ -104,6 +104,7 @@
               "integrations/agno",
               "integrations/crewai",
               "integrations/langchain",
+              "integrations/autogen",
               "integrations/docling",
               "integrations/snowflake",
               "integrations/databricks",
