@@ -18,11 +18,49 @@ Main Classes:
     - ResourceAllocation: Dataclass for resource allocation records
     - ResourceType: Enum for resource types
 
+Main Methods:
+    - ResourceScheduler.allocate_resources(): Allocate CPU, memory and optional GPU for a Pipeline
+    - ResourceScheduler.allocate_cpu(): Reserve CPU cores for a pipeline or step
+    - ResourceScheduler.allocate_memory(): Reserve memory (GB) for a pipeline or step
+    - ResourceScheduler.allocate_gpu(): Reserve a GPU device for a pipeline or step
+    - ResourceScheduler.release_resources(): Return the amounts of an allocations dict
+    - ResourceScheduler.get_resource_usage(): Report capacity, allocated and available amounts
+    - ResourceScheduler.optimize_resource_allocation(): Recommend CPU/memory for a Pipeline
+
 Example Usage:
-    >>> from semantica.pipeline import ResourceScheduler, ResourceType
+    Resources are detected from the host, not registered manually. This example
+    only reserves CPU and memory; it does not run an embedding model or need a GPU.
+
+    >>> from semantica.pipeline import Pipeline, PipelineStep, ResourceScheduler, ResourceType
     >>> scheduler = ResourceScheduler()
-    >>> scheduler.register_resource("cpu1", ResourceType.CPU, capacity=100.0)
-    >>> allocation = scheduler.allocate_resource("cpu1", ResourceType.CPU, 50.0, "pipeline1")
+    >>> pipeline = Pipeline(
+    ...     name="embedding",
+    ...     steps=[
+    ...         PipelineStep(name="embed", step_type="embed"),
+    ...         PipelineStep(name="store", step_type="store"),
+    ...     ],
+    ... )
+    >>> allocations = scheduler.allocate_resources(pipeline, cpu_cores=1, memory_gb=0.5)
+    >>> sorted(allocations)
+    ['cpu', 'memory']
+    >>> allocations["cpu"].resource_type is ResourceType.CPU
+    True
+    >>> usage = scheduler.get_resource_usage()
+    >>> [usage[name]["allocated"] for name in ("cpu", "memory")]
+    [1.0, 0.5]
+    >>> scheduler.release_resources(allocations)
+    >>> scheduler.allocations
+    {}
+
+    >>> # Release the pipeline allocation before reserving CPU for a single step,
+    >>> # so the example also works on a single-core host.
+    >>> step_allocation = scheduler.allocate_cpu(1, pipeline.name, step_name="store")
+    >>> (step_allocation.amount, step_allocation.pipeline_id, step_allocation.step_name)
+    (1, 'embedding', 'store')
+    >>> scheduler.release_resources({"cpu": step_allocation})
+    >>> released = scheduler.get_resource_usage()
+    >>> all(item["allocated"] == 0 for item in released.values())
+    True
 
 Author: Semantica Contributors
 License: MIT
