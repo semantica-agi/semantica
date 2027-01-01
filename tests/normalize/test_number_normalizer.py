@@ -17,6 +17,49 @@ class TestNumberNormalizer(unittest.TestCase):
     def test_normalize_number_string(self):
         self.assertEqual(self.normalizer.normalize_number("1,234.56"), 1234.56)
 
+    def test_normalize_number_decimal_comma(self):
+        cases = {
+            "1.234,56": 1234.56,
+            "1 234,56": 1234.56,
+            "1,5": 1.5,
+            "50,5%": 0.505,
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertAlmostEqual(
+                    self.normalizer.normalize_number(value), expected
+                )
+
+    def test_normalize_number_long_decimal_comma(self):
+        cases = {
+            "1,2345": 1.2345,
+            "0,1234": 0.1234,
+            "3,14159": 3.14159,
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertAlmostEqual(
+                    self.normalizer.normalize_number(value), expected
+                )
+
+    def test_normalize_number_keeps_comma_grouping(self):
+        self.assertEqual(self.normalizer.normalize_number("1,234"), 1234)
+        self.assertEqual(self.normalizer.normalize_number("1,234,567"), 1234567)
+
+    def test_normalize_number_trailing_comma_keeps_decimal_point(self):
+        cases = {
+            "123.45,": 123.45,
+            "$1,234.56,": 1234.56,
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertAlmostEqual(
+                    self.normalizer.normalize_number(value), expected
+                )
+
+    def test_normalize_number_scientific_comma_exponent(self):
+        self.assertEqual(self.normalizer.normalize_number("1e1,2"), 1e12)
+
     def test_normalize_quantity(self):
         result = self.normalizer.normalize_quantity("5 kg")
         self.assertEqual(result["value"], 5.0)
