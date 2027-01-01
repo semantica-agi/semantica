@@ -42,8 +42,8 @@ def test_long_inline_json_and_yaml_strings_parse_without_enametoolong():
     assert parsed_yaml["data"]["item_14"] == "value_for_item_14_record"
 
 
-def test_long_inline_xml_string_parses_and_queries_xpath():
-    """Inline XML longer than a path parses and supports find_elements."""
+def test_long_inline_xml_string_parses():
+    """Inline XML longer than a path parses as content, not as a file name."""
     items = "".join(
         f"<entry id='{i}'><title>Record {i}</title>"
         f"<summary>Detailed description for record {i}</summary></entry>"
@@ -56,10 +56,6 @@ def test_long_inline_xml_string_parses_and_queries_xpath():
     assert parsed.root.tag == "catalog"
     assert len(parsed.root.children) == 80
     assert parse_xml(raw_xml).root.children[-1].attributes["id"] == "79"
-
-    found = XMLParser().find_elements(raw_xml, "//entry")
-    assert len(found) == 80
-    assert found[0].attributes["id"] == "0"
 
     sdp = StructuredDataParser().parse_data(raw_xml)
     assert len(sdp["root"].children) == 80
@@ -103,14 +99,37 @@ def test_real_files_and_missing_path_objects_still_work(tmp_path):
     assert JSONParser().parse(str(json_file)).data == {"ok": True, "count": 0}
     assert JSONParser().parse(json_file).data == {"ok": True, "count": 0}
 
-    xml_file = tmp_path / "sample.xml"
-    xml_file.write_text("<root><item>alpha</item></root>", encoding="utf-8")
-    assert [e.text for e in XMLParser().find_elements(str(xml_file), "//item")] == [
-        "alpha"
-    ]
-
     with pytest.raises(ValidationError):
         JSONParser().parse(tmp_path / "missing.json")
 
     with pytest.raises((IsADirectoryError, PermissionError)):
         JSONParser().parse(str(tmp_path))
+
+
+def test_xpath_queries_on_inline_and_file_xml(tmp_path):
+    """find_elements accepts inline content and a real path, given lxml.
+
+    ``find_elements`` is the one parser entry point that needs lxml, and lxml
+    ships in the ``documents`` extra rather than the ``dev`` group, so these
+    assertions live apart from the rest of the module: without the skip they
+    are two failures on a plain ``pip install -e '.[dev]'`` checkout.
+    """
+    pytest.importorskip("lxml")
+
+    items = "".join(
+        f"<entry id='{i}'><title>Record {i}</title>"
+        f"<summary>Detailed description for record {i}</summary></entry>"
+        for i in range(80)
+    )
+    raw_xml = f"<catalog>{items}</catalog>"
+    assert len(raw_xml) > 4096
+
+    found = XMLParser().find_elements(raw_xml, "//entry")
+    assert len(found) == 80
+    assert found[0].attributes["id"] == "0"
+
+    xml_file = tmp_path / "sample.xml"
+    xml_file.write_text("<root><item>alpha</item></root>", encoding="utf-8")
+    assert [e.text for e in XMLParser().find_elements(str(xml_file), "//item")] == [
+        "alpha"
+    ]
