@@ -31,18 +31,18 @@ Methods:
     - find_connected_components(): Detect and analyze connected components
     - calculate_shortest_paths(): Find shortest paths between nodes
     - identify_bridges(): Find critical bridge edges
-    - calculate_graph_density(): Compute graph density metrics
-    - analyze_degree_statistics(): Analyze node degree distributions
-    - classify_graph_structure(): Classify graph by structural properties
+    - calculate_connectivity_metrics(): Compute graph density and degree statistics
+    - analyze_graph_structure(): Classify graph by structural properties
 
 Example Usage:
     >>> from semantica.kg import ConnectivityAnalyzer
+    >>> graph = {"edges": [("A", "B"), ("B", "C")]}
     >>> analyzer = ConnectivityAnalyzer()
     >>> connectivity = analyzer.analyze_connectivity(graph)
     >>> components = analyzer.find_connected_components(graph)
-    >>> paths = analyzer.calculate_shortest_paths(graph, source="A", target="B")
+    >>> paths = analyzer.calculate_shortest_paths(graph, source="A", target="C")
     >>> bridges = analyzer.identify_bridges(graph)
-    >>> density = analyzer.calculate_graph_density(graph)
+    >>> density = analyzer.calculate_connectivity_metrics(graph)["density"]
 
 Author: Semantica Contributors
 License: MIT
