@@ -254,7 +254,16 @@ jobs:
           #   crash). Affects <= 13.0.0, which is the latest release, so there is no
           #   fixed version to move to. Re-evaluate when Pillow ships a release above
           #   13.0.0: bump the pin and delete these entries.
-          IGNORED_VULN_IDS="GHSA-x24x-6cph-g679,CVE-2026-120506,GHSA-8w9h-qcf8-jg86,CVE-2026-111182,GHSA-xx49-6mph-j9xm,CVE-2026-111189,GHSA-gxwc-9pfr-x84p,CVE-2026-111186,PYSEC-2026-4403,PYSEC-2026-4404,PYSEC-2026-4405,PYSEC-2026-4406,GHSA-rr9w-vmjp-9cg9,CVE-2026-137940"
+          # bleach 6.4.0 (transitive via nbconvert), accepted 2027-01-01:
+          #   GHSA-g75f-g53v-794x (CPU exhaustion in linkify(parse_email=True))
+          #   affects 6.3.0 to 6.4.0. 6.4.0 is the latest release on PyPI and no
+          #   fixed version is published yet (First fixed: none). Downgrading
+          #   below 6.4.0 hits GHSA-8rfp-98v4-mmr6 and GHSA-gj48-438w-jh9v, both
+          #   fixed in 6.4.0, and nbconvert requires bleach[css]!=5.0.0, so the
+          #   package cannot be removed. semantica does not import bleach.
+          #   Re-evaluate when bleach ships a release above 6.4.0: bump the pin
+          #   and delete this entry.
+          IGNORED_VULN_IDS="GHSA-x24x-6cph-g679,CVE-2026-120506,GHSA-8w9h-qcf8-jg86,CVE-2026-111182,GHSA-xx49-6mph-j9xm,CVE-2026-111189,GHSA-gxwc-9pfr-x84p,CVE-2026-111186,PYSEC-2026-4403,PYSEC-2026-4404,PYSEC-2026-4405,PYSEC-2026-4406,GHSA-rr9w-vmjp-9cg9,CVE-2026-137940,GHSA-g75f-g53v-794x"
 
           # Exported so the "Comment PR with Security Results" step below can
           # apply the same exclusion list to the raw report - it reads
