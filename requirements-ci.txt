@@ -4169,9 +4169,9 @@ nvidia-nvtx==13.0.85 \
     --hash=sha256:cb7780edb6b14107373c835bf8b72e7a178bac7367e23da7acb108f973f157a6 \
     --hash=sha256:d66ea44254dd3c6eacc300047af6e1288d2269dd072b417e0adffbf479e18519
     # via cuda-toolkit
-ohi-sdk==0.18.7 \
-    --hash=sha256:07d04d8b525244a3e8629e02b7da8ee50653547e994b06890cb7f0ed30a394f9 \
-    --hash=sha256:cd7231f10d3a760d3e3f9e5307935f77b3bec2ac60e8ee3412bbc0ebb401eb10
+ohi-sdk==0.19.3 \
+    --hash=sha256:88602c8ea58f6bff7cec5e01501aa3116f516f0834e5f85f51cc6b06e877b8ed \
+    --hash=sha256:c84996382b1e9ff42d1d7ca9bf63e3fe915f7c377532524d8704bf8a379b79bc
     # via semantica (pyproject.toml)
 olefile==0.47 \
     --hash=sha256:543c7da2a7adadf21214938bb79c83ea12b473a4b6ee4ad4bf854e7715e13d1f \
