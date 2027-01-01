@@ -8,7 +8,7 @@ icon: "link"
 
 - W3C PROV-O compliant: suitable for HIPAA, SOX, GDPR, FDA 21 CFR Part 11 audit trails
 - SHA-256 checksums for tamper detection on every stored `ProvenanceEntry`
-- `SQLiteStorage` for persistence across restarts; `InMemoryStorage` for development
+- `SQLiteStorage` for persistence across restarts; `PostgresStorage` for shared PostgreSQL persistence (requires `psycopg`); `InMemoryStorage` for development
 - `ProvenanceManager` provides `track_entity`, `track_relationship`, `track_chunk`, and `get_lineage`
 - Bridges to W3C PROV-O ontology via `BridgeAxiom` for semantic web export
 
@@ -23,6 +23,7 @@ icon: "link"
 | `ProvenanceStorage` | Abstract storage interface |
 | `InMemoryStorage` | Default backend: fast, not persisted across restarts |
 | `SQLiteStorage` | Persistent backend: persists to a local SQLite file |
+| `PostgresStorage` | Persistent backend: PostgreSQL via `psycopg` (optional) |
 | `compute_checksum` | Returns SHA-256 fingerprint of a `ProvenanceEntry` |
 | `verify_checksum` | Detects tampering by comparing stored vs recomputed hash |
 
@@ -340,6 +341,26 @@ manager = ProvenanceManager(storage_path="provenance.db")
 
 - **Atomicity & Concurrency**: Configures Write-Ahead Logging (`PRAGMA journal_mode=WAL`), `PRAGMA busy_timeout=5000`, and `PRAGMA synchronous=NORMAL`. Read-modify-write methods (`track_entity()`, `store()`) open a single connection and execute inside an immediate write transaction (`BEGIN IMMEDIATE`), ensuring these sequences are serialized across concurrent connections without leaving open file handles across calls. Plain reads (`retrieve()`, `trace_lineage()`) use a separate connection with no explicit write lock, so concurrent reads don't serialize behind writers or each other.
 - **Backward Compatibility**: Custom storage subclasses overriding `trace_lineage(self, entity_id)` remain backward compatible; `ProvenanceManager` inspects the override signature and automatically calls it with one argument if `max_depth` is unsupported.
+
+### PostgresStorage
+
+Persists to PostgreSQL. Requires the optional `psycopg` v3 driver and a target
+schema that already exists (select it with `?options=-csearch_path%3D<schema>`
+in the DSN):
+
+```python
+from semantica.provenance import PostgresStorage, ProvenanceManager
+
+manager = ProvenanceManager(storage=PostgresStorage("postgresql://user:pw@host/db?options=-csearch_path%3Dsemantica_provenance"))
+
+# Or use the shorthand (a postgresql:// / postgres:// DSN selects PostgresStorage)
+manager = ProvenanceManager(storage_path="postgresql://user:pw@host/db?options=-csearch_path%3Dsemantica_provenance")
+```
+
+`PostgresStorage` creates its table and indexes on first use. Writer
+transactions acquire a transaction-scoped advisory lock
+(`pg_advisory_xact_lock`) so read-modify-write sequences serialize across
+connections (the equivalent of SQLiteStorage's `BEGIN IMMEDIATE`).
 
 ## Tamper-Evident Checksums
 

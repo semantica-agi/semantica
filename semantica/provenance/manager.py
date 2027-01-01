@@ -35,7 +35,13 @@ import os
 import threading
 
 from .schemas import ProvenanceEntry, SourceReference, AgentRecord, ActivityRecord
-from .storage import ProvenanceStorage, InMemoryStorage, SQLiteStorage
+from .storage import (
+    ProvenanceStorage,
+    InMemoryStorage,
+    SQLiteStorage,
+    PostgresStorage,
+    _is_postgres_dsn,
+)
 from .integrity import CHECKSUM_VERSION, compute_checksum, verify_checksum
 from ..utils.helpers import to_utc_datetime, utc_now_iso
 from ..utils.logging import get_logger
@@ -137,7 +143,9 @@ class ProvenanceManager:
         
         Args:
             storage: Custom storage backend (optional)
-            storage_path: Path to SQLite database (optional, uses in-memory if None)
+            storage_path: Path to a SQLite database, or a ``postgresql://`` /
+                ``postgres://`` DSN to use PostgresStorage (optional, uses
+                in-memory if None)
             config: Configuration dictionary or mapping (optional)
         """
         self.logger = get_logger("provenance_manager")
@@ -162,7 +170,10 @@ class ProvenanceManager:
                 storage_path = self._default_storage_path
 
         if storage_path:
-            self.storage = SQLiteStorage(storage_path)
+            if _is_postgres_dsn(storage_path):
+                self.storage = PostgresStorage(storage_path)
+            else:
+                self.storage = SQLiteStorage(storage_path)
         else:
             self.storage = InMemoryStorage()
 
@@ -175,28 +186,43 @@ class ProvenanceManager:
         _log_on_error: bool = True,
     ) -> Optional[ProvenanceEntry]:
         """Compute checksum, store entry persistently, and log/handle storage errors (#783)."""
-        # Hash-chain linkage (issue #825, Part A item 2): link this entry to
-        # the previous entry in global insertion order before hashing, so
-        # deleting a row later breaks the chain for whatever followed it.
-        try:
-            head = self.storage.get_chain_head(_conn)
-        except Exception:
-            head = None
-        entry.sequence_id = (head[0] + 1) if head else 1
-        entry.previous_checksum = head[1] if head else None
 
-        # Stamp the encoding version alongside the checksum so verification can
-        # dispatch per row instead of taking a caller-facing allow-legacy flag
-        # (issue #2136): rows written before this change carry no version, and
-        # verify_checksum() accepts either encoding on such a row.
-        entry.checksum_version = CHECKSUM_VERSION
-        entry.checksum = compute_checksum(entry)
+        def _persist(conn: Optional[Any], *, use_store: bool = False) -> None:
+            # Hash-chain linkage (issue #825, Part A item 2): link this entry to
+            # the previous entry in global insertion order before hashing, so
+            # deleting a row later breaks the chain for whatever followed it.
+            try:
+                head = self.storage.get_chain_head(conn)
+            except Exception:
+                head = None
+            entry.sequence_id = (head[0] + 1) if head else 1
+            entry.previous_checksum = head[1] if head else None
+
+            # Stamp the encoding version alongside the checksum so verification can
+            # dispatch per row instead of taking a caller-facing allow-legacy flag
+            # (issue #2136): rows written before this change carry no version, and
+            # verify_checksum() accepts either encoding on such a row.
+            entry.checksum_version = CHECKSUM_VERSION
+            entry.checksum = compute_checksum(entry)
+            if use_store:
+                self.storage.store(entry)
+            else:
+                self.storage._store_with_conn(conn, entry)
 
         try:
             if _conn is not None:
-                self.storage._store_with_conn(_conn, entry)
+                _persist(_conn)
+            elif isinstance(self.storage, PostgresStorage):
+                # Hold one transaction (advisory lock) across the chain-head
+                # read and the insert so concurrent writers cannot assign the
+                # same sequence_id.
+                with self.storage.transaction() as conn:
+                    _persist(conn)
             else:
-                self.storage.store(entry)
+                # Existing SQLite / in-memory / custom-storage contract: keep
+                # calling the public store() (tests patch it; custom backends
+                # only implement the public interface).
+                _persist(None, use_store=True)
         except Exception as e:
             if _log_on_error:
                 self.logger.error(
