@@ -19,6 +19,22 @@ from semantica.parse import (
 from semantica.utils.exceptions import ValidationError
 
 
+def _long_catalog_xml():
+    """An 80-entry catalog document, deliberately longer than any file name.
+
+    Shared by the two tests that need the long-inline-content shape, so the
+    length bound cannot drift between them.
+    """
+    items = "".join(
+        f"<entry id='{i}'><title>Record {i}</title>"
+        f"<summary>Detailed description for record {i}</summary></entry>"
+        for i in range(80)
+    )
+    raw_xml = f"<catalog>{items}</catalog>"
+    assert len(raw_xml) > 4096
+    return raw_xml
+
+
 def test_long_inline_json_and_yaml_strings_parse_without_enametoolong():
     """Inline JSON and YAML longer than a file name parse as content."""
     payload = {
@@ -44,13 +60,7 @@ def test_long_inline_json_and_yaml_strings_parse_without_enametoolong():
 
 def test_long_inline_xml_string_parses():
     """Inline XML longer than a path parses as content, not as a file name."""
-    items = "".join(
-        f"<entry id='{i}'><title>Record {i}</title>"
-        f"<summary>Detailed description for record {i}</summary></entry>"
-        for i in range(80)
-    )
-    raw_xml = f"<catalog>{items}</catalog>"
-    assert len(raw_xml) > 4096
+    raw_xml = _long_catalog_xml()
 
     parsed = XMLParser().parse(raw_xml)
     assert parsed.root.tag == "catalog"
@@ -105,6 +115,11 @@ def test_real_files_and_missing_path_objects_still_work(tmp_path):
     with pytest.raises((IsADirectoryError, PermissionError)):
         JSONParser().parse(str(tmp_path))
 
+    xml_file = tmp_path / "sample.xml"
+    xml_file.write_text("<root><item>alpha</item></root>", encoding="utf-8")
+    assert XMLParser().parse(str(xml_file)).root.children[0].text == "alpha"
+    assert XMLParser().parse(xml_file).root.children[0].text == "alpha"
+
 
 def test_xpath_queries_on_inline_and_file_xml(tmp_path):
     """find_elements accepts inline content and a real path, given lxml.
@@ -113,16 +128,14 @@ def test_xpath_queries_on_inline_and_file_xml(tmp_path):
     ships in the ``documents`` extra rather than the ``dev`` group, so these
     assertions live apart from the rest of the module: without the skip they
     are two failures on a plain ``pip install -e '.[dev]'`` checkout.
+
+    Only the ``find_elements`` calls belong here. ``parse`` needs no lxml, so
+    the file-path and long-inline-string checks it covers stay on the
+    always-run path above.
     """
     pytest.importorskip("lxml")
 
-    items = "".join(
-        f"<entry id='{i}'><title>Record {i}</title>"
-        f"<summary>Detailed description for record {i}</summary></entry>"
-        for i in range(80)
-    )
-    raw_xml = f"<catalog>{items}</catalog>"
-    assert len(raw_xml) > 4096
+    raw_xml = _long_catalog_xml()
 
     found = XMLParser().find_elements(raw_xml, "//entry")
     assert len(found) == 80

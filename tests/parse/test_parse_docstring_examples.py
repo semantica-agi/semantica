@@ -144,14 +144,20 @@ def _example_sources(doc):
 
 
 def _positional_url_arguments(statement):
-    """Yield URL string literals passed positionally in ``statement``."""
+    """Yield URL literals passed as a call's *first* positional argument.
+
+    Every parse entry point in this package takes the content as its first
+    parameter, and that is the only one a URL is wrong for: ``base_url`` is
+    ``parse_web_content``'s third, and a URL is exactly what belongs there.
+    Checking every positional argument would reject that call shape.
+    """
     try:
         tree = ast.parse(statement)
     except SyntaxError:
         return
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
-            for arg in node.args:
+            for arg in node.args[:1]:
                 if (
                     isinstance(arg, ast.Constant)
                     and isinstance(arg.value, str)
@@ -167,7 +173,8 @@ def test_no_example_passes_a_url_as_content(module_name):
     ``parse_web_content("https://example.com")`` raises nothing -- it returns
     ``HTMLData(text="https://example.com", links=[])``, the URL echoed back as
     though it were the page, so an attribute check cannot see the mistake and
-    neither can a reader. A URL as a *keyword* (``base_url=``) is fine.
+    neither can a reader. Only the content argument is checked, so a URL in
+    ``base_url`` -- keyword or positional -- stays legal.
     """
     module = importlib.import_module(module_name)
     offenders = [
@@ -180,6 +187,16 @@ def test_no_example_passes_a_url_as_content(module_name):
         f"{module_name}: {url} passed as content -- in: {statement}"
         for statement, url in offenders
     )
+
+
+def test_url_check_rejects_content_urls_and_allows_base_urls():
+    """Keep the teeth without rejecting a positional ``base_url``."""
+    url = "https://example.com"
+    as_content = f'parse_web_content("{url}", "html")'
+    as_base_url = f'parse_web_content("<p>x</p>", "html", "{url}")'
+
+    assert list(_positional_url_arguments(as_content)) == [url]
+    assert list(_positional_url_arguments(as_base_url)) == []
 
 
 def test_json_parser_example_runs(tmp_path, monkeypatch):
