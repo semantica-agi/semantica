@@ -23,12 +23,15 @@ from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
+import uuid
 
 from .change_log import ChangeLogEntry
 from .version_storage import (
     VersionStorage,
     InMemoryVersionStorage,
     SQLiteVersionStorage,
+    PostgresVersionStorage,
+    is_postgres_dsn,
     compute_checksum,
     verify_checksum,
 )
@@ -41,20 +44,32 @@ class BaseVersionManager(ABC):
     Abstract base class for enhanced version managers.
 
     Provides common functionality for version management across different data types.
+    Storage is in-memory when ``storage_path`` is omitted, SQLite when given a
+    filesystem path, and PostgreSQL when given a ``postgresql://`` DSN.
     """
 
-    def __init__(self, storage_path: Optional[str] = None):
+    def __init__(self, storage_path: Optional[str] = None, owner_id: Optional[str] = None):
         """
         Initialize base version manager.
 
         Args:
-            storage_path: Path to SQLite database for persistent storage.
-                         If None, uses in-memory storage.
+            storage_path: Path to a SQLite database file, or a ``postgresql://`` /
+                ``postgres://`` DSN to use PostgreSQL storage. If None, uses
+                in-memory storage.
+            owner_id: Identifier used to attribute pending mutations to this
+                manager. Defaults to a unique id per manager instance; pass a
+                stable value when the same logical scope must survive restarts.
         """
         self.logger = get_logger(self.__class__.__name__.lower())
+        self.owner_id = owner_id or (
+            f"{self.__class__.__name__.lower()}-{uuid.uuid4().hex}"
+        )
 
         # Initialize storage backend
-        if storage_path:
+        if storage_path and is_postgres_dsn(storage_path):
+            self.storage = PostgresVersionStorage(str(storage_path))
+            self.logger.info("Initialized with PostgreSQL storage")
+        elif storage_path:
             self.storage = SQLiteVersionStorage(storage_path)
             self.logger.info(f"Initialized with SQLite storage: {storage_path}")
         else:
@@ -109,11 +124,12 @@ class TemporalVersionManager(BaseVersionManager):
         Initialize enhanced temporal version manager.
 
         Args:
-            storage_path: Path to SQLite database file for persistent storage.
-                         If None, uses in-memory storage
-            **config: Additional configuration options
+            storage_path: Path to a SQLite database file, or a ``postgresql://``
+                DSN for PostgreSQL storage. If None, uses in-memory storage
+            **config: Additional configuration options (``owner_id`` overrides
+                the per-manager mutation owner id)
         """
-        super().__init__(storage_path)
+        super().__init__(storage_path, owner_id=config.get("owner_id"))
         self.config = config
         self._attached_graphs: List[Any] = []
 
@@ -164,7 +180,9 @@ class TemporalVersionManager(BaseVersionManager):
 
         snapshot["checksum"] = compute_checksum(snapshot)
         self.storage.save(snapshot)
-        self.storage.assign_version_to_unlabeled_mutations(version_label)
+        self.storage.assign_version_to_unlabeled_mutations(
+            version_label, owner_id=self.owner_id
+        )
         self.logger.info(f"Created snapshot '{version_label}' by {author}")
         return snapshot
 
@@ -445,7 +463,8 @@ class TemporalVersionManager(BaseVersionManager):
             "operation": record.operation,
             "entity_id": record.entity_id,
             "payload": record.payload,
-            "version_label": record.version_label
+            "version_label": record.version_label,
+            "owner_id": self.owner_id,
         }
         self.storage.save_mutation(mutation_dict)
         self.logger.debug(f"Recorded mutation: {operation} on {entity_id}")
@@ -531,11 +550,12 @@ class OntologyVersionManager(BaseVersionManager):
         Initialize enhanced version manager.
 
         Args:
-            storage_path: Path to SQLite database file for persistent storage.
-                         If None, uses in-memory storage
-            **config: Additional configuration options
+            storage_path: Path to a SQLite database file, or a ``postgresql://``
+                DSN for PostgreSQL storage. If None, uses in-memory storage
+            **config: Additional configuration options (``owner_id`` overrides
+                the per-manager mutation owner id)
         """
-        super().__init__(storage_path)
+        super().__init__(storage_path, owner_id=config.get("owner_id"))
         self.config = config
         self.versions = {}  # In-memory version tracking for compatibility
 

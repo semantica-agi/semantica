@@ -25,6 +25,7 @@ icon: "clock-rotate-left"
 | `OntologyVersionManager` | Schema versioning with structural diff support |
 | `InMemoryVersionStorage` | Fast in-memory storage for dev and testing: no persistence |
 | `SQLiteVersionStorage` | Production storage: persists to a local SQLite file |
+| `PostgresVersionStorage` | Persistent PostgreSQL storage via optional `psycopg` (v3); schema scoped by the DSN's `search_path` |
 | `compute_checksum()` | Returns SHA-256 fingerprint of any dict (graph snapshot, ontology snapshot) |
 | `verify_checksum()` | Detects tampering by recomputing and comparing the stored checksum inside a snapshot dict |
 
@@ -32,7 +33,7 @@ icon: "clock-rotate-left"
 
 - **TemporalVersionManager**: snapshot, diff, rollback, and per-entity audit trail for knowledge graphs.
 - **OntologyVersionManager**: version control for OWL ontologies with diff and schema migration support.
-- **VersionStorage**: pluggable backends with `InMemoryVersionStorage` for tests and `SQLiteVersionStorage` for production.
+- **VersionStorage**: pluggable backends with `InMemoryVersionStorage` for tests, `SQLiteVersionStorage` for local files, and `PostgresVersionStorage` for shared PostgreSQL (optional `psycopg`).
 - **Integrity Verification**: SHA-256 checksums on every snapshot to detect any unauthorised modification.
 - **ChangeLogEntry**: internal snapshot metadata with ISO 8601 timestamp, email author, and description validation (max 500 chars).
 - **Version History**: full tamper-evident version history via `list_versions()` and `diff()` for regulatory review.
@@ -95,7 +96,8 @@ Version control for knowledge graphs: snapshot, diff, and rollback.
 
 | Parameter | Type | Default | Description |
 | :--------- | :---- | :------- | :----------- |
-| `storage_path` | `str` | `None` | Path to SQLite database; uses in-memory if omitted |
+| `storage_path` | `str` | `None` | Path to SQLite database, or a `postgresql://` DSN to use `PostgresVersionStorage`; uses in-memory if omitted |
+| `owner_id` | `str` | per-manager id | Attribution for pending mutations when several managers share one store; pass a stable value to keep the same scope across restarts |
 
 ### List and Retrieve
 
@@ -205,7 +207,7 @@ print("Properties added: ", diff["properties_added"])
 ## VersionStorage Backends
 
 <Tabs>
-  <Tab title="SQLite (production)">
+  <Tab title="SQLite (local file)">
     ```python
     from semantica.change_management import SQLiteVersionStorage, TemporalVersionManager
 
@@ -225,14 +227,25 @@ print("Properties added: ", diff["properties_added"])
 
     Fast and zero-setup. Data is **not persisted**: all version history is lost when the process exits. Use this for unit tests and development only.
   </Tab>
+  <Tab title="PostgreSQL (shared)">
+    ```python
+    from semantica.change_management import PostgresVersionStorage, TemporalVersionManager
+
+    dsn = "postgresql://user:pw@host:5432/db?options=-csearch_path%3Dsemantica_versions"
+    storage = PostgresVersionStorage(dsn)          # or pass storage_path=dsn
+    manager = TemporalVersionManager(storage_path=dsn)
+    ```
+
+    Requires the optional `psycopg` (v3) driver and an existing target schema (selected by the DSN's `search_path`); tables are created on first use. Passing a `postgresql://` / `postgres://` DSN as `storage_path` selects this backend automatically for both `semantica.change_management.TemporalVersionManager` and `semantica.kg.TemporalVersionManager` (as well as `OntologyVersionManager`). Each manager records pending mutations under its own `owner_id`, so taking a snapshot in one manager only labels that manager's mutations even when several managers share one store; pass an explicit `owner_id` to keep the scope stable across restarts.
+  </Tab>
 </Tabs>
 
 <Warning>
-  The default `TemporalVersionManager()` with no arguments uses in-memory storage. Always pass `storage_path="versions.db"` or an explicit `SQLiteVersionStorage` in production: otherwise your entire version history disappears on restart.
+  The default `TemporalVersionManager()` with no arguments uses in-memory storage. Always pass `storage_path="versions.db"` (or a PostgreSQL DSN) or an explicit storage backend in production: otherwise your entire version history disappears when the process exits.
 </Warning>
 
 <Tip>
-  **Use `SQLiteVersionStorage` in production.** The default in-memory storage loses all version history when the process exits. Pass `storage_path="versions.db"` to `TemporalVersionManager` or create `SQLiteVersionStorage(db_path="versions.db")` explicitly.
+  **Use `SQLiteVersionStorage` or `PostgresVersionStorage` in production.** The default in-memory storage loses all version history when the process exits. Pass `storage_path="versions.db"` (or a `postgresql://` DSN) to `TemporalVersionManager`/`OntologyVersionManager`, or create an explicit storage backend.
 </Tip>
 
 ## Integrity Verification
