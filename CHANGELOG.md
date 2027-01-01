@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **MCP document tools report `persisted: true` on a file-backed `sqlite` store** (#2441) by @barrosohub
+  - `store_document`, `update_document` and `remove_document` returned `persisted: null`, the value for a memory-only write, although sqlite had already committed the change to `SEMANTICA_VECTOR_DB_PATH`. `:memory:` and `inmemory` without `SEMANTICA_VECTOR_PATH` still return `null`.
 - **MCP `retrieve_context` project pre-filtering** (#2402) by @barrosohub
   - `handle_retrieve_context` in `semantica_mcp/mcp/tools/retrieval.py` now passes `filter={"project": project}` to `store.search_vectors(..., k=top_k)` instead of over-fetching `top_k * 3` globally and filtering afterward, so projects with fewer nearby chunks are no longer starved past the 30-chunk ceiling.
   - `VectorStore.search_vectors` (`semantica/vector_store/vector_store.py`) now applies a `filter` dict to the in-memory snapshot before ranking, fixing the `inmemory` backend alongside `sqlite`.

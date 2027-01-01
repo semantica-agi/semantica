@@ -171,13 +171,16 @@ def _persist(store: Any) -> Any:
     """
     Persist the store when SEMANTICA_VECTOR_PATH is configured.
 
-    Returns ``None`` when no path is configured, ``True`` on success and
-    ``False`` when saving failed — surfaced in tool results so a caller
-    can tell an in-memory-only write from a durable one.
+    Returns ``True`` when the write is on disk, ``False`` when saving
+    failed and ``None`` when the write lives only in memory — surfaced in
+    tool results so a caller can tell an in-memory-only write from a
+    durable one.  Without a path, a sqlite store backed by a file is
+    already durable: it commits every write.
     """
     path = os.environ.get("SEMANTICA_VECTOR_PATH", "").strip()
     if not path:
-        return None
+        in_file = store.config.get("db_path") != ":memory:"
+        return True if store.backend == "sqlite" and in_file else None
     try:
         store.save(path)
     except Exception as exc:
