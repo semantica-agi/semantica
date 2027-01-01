@@ -1442,12 +1442,27 @@ class ContextGraph:
         fd, tmp_path = tempfile.mkstemp(
             dir=dest.parent, prefix=".kg_tmp_", suffix=".json"
         )
+        saved_stat: Optional[os.stat_result] = None
+        directory_stat: Optional[os.stat_result] = None
+        directory = os.path.dirname(os.path.abspath(dest))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp_path, dest)
+                if os.name == "posix":
+                    os.replace(tmp_path, dest)
+                    # Capture the revision of the descriptor we actually wrote
+                    # before closing it, so a concurrent replacement cannot be
+                    # mistaken for our own write by a later stat(dest). The
+                    # directory belongs to that revision: while the descriptor
+                    # is open its inode cannot be reused by a recreated file.
+                    saved_stat = os.fstat(f.fileno())
+                    directory_stat = os.stat(directory)
+            if os.name != "posix":
+                saved_stat = os.stat(tmp_path)
+                os.replace(tmp_path, dest)
+                directory_stat = os.stat(directory)
         except Exception:
             # Clean up the temp file on any failure so we don't litter the
             # directory with partial writes.
@@ -1457,6 +1472,13 @@ class ContextGraph:
                 pass
             raise
 
+        self._last_saved_stat: Optional[
+            Tuple[str, os.stat_result, os.stat_result]
+        ] = (
+            (os.path.abspath(os.fspath(dest)), saved_stat, directory_stat)
+            if saved_stat is not None and directory_stat is not None
+            else None
+        )
         self.logger.info(f"Saved context graph to {path}")
 
     def load_from_file(
