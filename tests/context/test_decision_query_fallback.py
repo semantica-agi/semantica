@@ -281,6 +281,123 @@ class TestDecisionQueryFallback:
         results = query.find_by_time_range(start, end)
         assert isinstance(results, list)
 
+    def test_find_by_time_range_cross_timezone_and_naive_bounds(self, graph, recorder, query):
+        """find_by_time_range must compare UTC instants across naive and offset timestamps."""
+        ist = timezone(timedelta(hours=5, minutes=30))
+        d_naive = Decision(
+            decision_id="d_naive_utc",
+            category="tz_cat", scenario="naive", reasoning="r", outcome="ok",
+            confidence=0.8, timestamp=datetime(2026, 1, 1, 12, 0, 0),
+            decision_maker="agent",
+        )
+        d_ist = Decision(
+            decision_id="d_ist",
+            category="tz_cat", scenario="ist", reasoning="r", outcome="ok",
+            confidence=0.8, timestamp=datetime(2026, 1, 1, 17, 30, 0, tzinfo=ist),
+            decision_maker="agent",
+        )
+        _store(recorder, d_naive, entities=["tz_entity"])
+        _store(recorder, d_ist, entities=["tz_entity"])
+
+        # Naive stored 12:00Z must match +05:30 bounds 17:00-18:00+05:30 (11:30-12:30Z)
+        ist_results = query.find_by_time_range(
+            datetime(2026, 1, 1, 17, 0, 0, tzinfo=ist),
+            datetime(2026, 1, 1, 18, 0, 0, tzinfo=ist),
+        )
+        assert {d.decision_id for d in ist_results} == {"d_naive_utc", "d_ist"}
+
+        # Offset stored 17:30+05:30 (12:00Z) must match naive bounds 11:00-13:00
+        naive_results = query.find_by_time_range(
+            datetime(2026, 1, 1, 11, 0, 0),
+            datetime(2026, 1, 1, 13, 0, 0),
+        )
+        assert {d.decision_id for d in naive_results} == {"d_naive_utc", "d_ist"}
+
+    def test_find_by_time_range_mixed_naive_aware_bounds_and_sorting(self, graph, recorder, query):
+        """Mixed naive/aware bounds and mixed stored timestamps must compare and sort cleanly."""
+        ist = timezone(timedelta(hours=5, minutes=30))
+        d_early = Decision(
+            decision_id="d_early",
+            category="mix_cat", scenario="early", reasoning="r", outcome="ok",
+            confidence=0.8, timestamp=datetime(2026, 1, 1, 11, 45, 0),
+            decision_maker="agent",
+        )
+        d_mid = Decision(
+            decision_id="d_mid",
+            category="mix_cat", scenario="mid", reasoning="r", outcome="ok",
+            confidence=0.8, timestamp=datetime(2026, 1, 1, 17, 30, 0, tzinfo=ist),  # 12:00Z
+            decision_maker="agent",
+        )
+        d_late = Decision(
+            decision_id="d_late",
+            category="mix_cat", scenario="late", reasoning="r", outcome="ok",
+            confidence=0.8, timestamp=datetime(2026, 1, 1, 12, 15, 0, tzinfo=timezone.utc),
+            decision_maker="agent",
+        )
+        _store(recorder, d_early, entities=["mix_entity"])
+        _store(recorder, d_mid, entities=["mix_entity"])
+        _store(recorder, d_late, entities=["mix_entity"])
+
+        # Mixed naive start + aware end
+        res1 = query.find_by_time_range(
+            datetime(2026, 1, 1, 11, 30, 0),
+            datetime(2026, 1, 1, 18, 0, 0, tzinfo=ist),  # 12:30Z
+        )
+        assert [d.decision_id for d in res1] == ["d_late", "d_mid", "d_early"]
+
+        # Mixed aware start + naive end
+        res2 = query.find_by_time_range(
+            datetime(2026, 1, 1, 17, 0, 0, tzinfo=ist),  # 11:30Z
+            datetime(2026, 1, 1, 12, 30, 0),
+        )
+        assert [d.decision_id for d in res2] == ["d_late", "d_mid", "d_early"]
+
+        # Invalid range with mixed naive/aware bounds raises ValueError instead of TypeError
+        with pytest.raises(ValueError, match="End time must be after start time"):
+            query.find_by_time_range(
+                datetime(2026, 1, 1, 13, 0, 0),
+                datetime(2026, 1, 1, 18, 0, 0, tzinfo=ist),  # 12:30Z
+            )
+
+        # Sorting mixed stored timestamps in find_by_category and find_by_entity
+        cat_res = query.find_by_category("mix_cat")
+        assert [d.decision_id for d in cat_res] == ["d_late", "d_mid", "d_early"]
+
+        ent_res = query.find_by_entity("mix_entity")
+        assert [d.decision_id for d in ent_res] == ["d_late", "d_mid", "d_early"]
+
+    def test_sorting_boundary_year_overflow_timestamps(self, graph, recorder, query):
+        """Boundary timestamps that overflow UTC conversion must sort without crashing."""
+        neg_offset = timezone(timedelta(hours=-5))
+        pos_offset = timezone(timedelta(hours=5))
+        d_max = Decision(
+            decision_id="d_max_overflow",
+            category="boundary_cat", scenario="max", reasoning="r", outcome="ok",
+            confidence=0.8, timestamp=datetime(9999, 12, 31, 23, 59, 59, tzinfo=neg_offset),
+            decision_maker="agent",
+        )
+        d_min = Decision(
+            decision_id="d_min_overflow",
+            category="boundary_cat", scenario="min", reasoning="r", outcome="ok",
+            confidence=0.8, timestamp=datetime(1, 1, 1, 0, 0, 0, tzinfo=pos_offset),
+            decision_maker="agent",
+        )
+        d_mid = Decision(
+            decision_id="d_mid_normal",
+            category="boundary_cat", scenario="mid", reasoning="r", outcome="ok",
+            confidence=0.8, timestamp=datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc),
+            decision_maker="agent",
+        )
+        _store(recorder, d_min, entities=["boundary_entity"])
+        _store(recorder, d_mid, entities=["boundary_entity"])
+        _store(recorder, d_max, entities=["boundary_entity"])
+
+        cat_res = query.find_by_category("boundary_cat")
+        assert [d.decision_id for d in cat_res] == ["d_max_overflow", "d_mid_normal", "d_min_overflow"]
+
+        ent_res = query.find_by_entity("boundary_entity")
+        assert [d.decision_id for d in ent_res] == ["d_max_overflow", "d_mid_normal", "d_min_overflow"]
+
     def test_multi_hop_reasoning_finds_connected_decisions(self, graph, recorder, query):
         """multi_hop_reasoning undirected BFS must find decisions via incoming edges."""
         d = _make_decision()

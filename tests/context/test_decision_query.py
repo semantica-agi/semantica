@@ -6,7 +6,7 @@ for finding precedents, filtering, and multi-hop reasoning.
 """
 
 import pytest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 from typing import List, Dict, Any
 
@@ -249,6 +249,19 @@ class TestDecisionQuery:
         query = call_args[0][0]
         assert "d.timestamp >= " in query
         assert "d.timestamp <= " in query
+
+    def test_find_by_time_range_normalizes_graph_query_bounds(self, decision_query, mock_graph_store):
+        """Non-ContextGraph query must receive UTC-normalized start and end bounds."""
+        ist = timezone(timedelta(hours=5, minutes=30))
+        start = datetime(2026, 1, 1, 11, 30, 0)  # naive -> 11:30Z
+        end = datetime(2026, 1, 1, 18, 0, 0, tzinfo=ist)  # 12:30Z
+        mock_graph_store.execute_query.return_value = []
+
+        decision_query.find_by_time_range(start, end, 10)
+
+        params = mock_graph_store.execute_query.call_args[0][1]
+        assert params["start"] == datetime(2026, 1, 1, 11, 30, 0, tzinfo=timezone.utc)
+        assert params["end"] == datetime(2026, 1, 1, 12, 30, 0, tzinfo=timezone.utc)
     
     def test_find_by_time_range_invalid_range(self, decision_query):
         """Test finding decisions with invalid time range."""

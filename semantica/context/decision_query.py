@@ -76,7 +76,7 @@ Production Use Cases:
     - Government: Policy decisions, regulatory compliance
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple, Union
 import json
 import numpy as np
@@ -84,6 +84,7 @@ import numpy as np
 from ..embeddings import EmbeddingGenerator
 from ..graph_store import GraphStore
 from ..graph_store.query_sanitize import sanitize_identifier
+from ..utils.helpers import to_utc_datetime
 from ..utils.logging import get_logger
 from .context_graph import ContextGraph
 from .decision_models import Decision, PolicyException
@@ -98,6 +99,21 @@ try:
     KG_AVAILABLE = True
 except ImportError:
     KG_AVAILABLE = False
+
+
+_EPOCH = datetime.min.replace(tzinfo=timezone.utc)
+_MAX_UTC = datetime.max.replace(tzinfo=timezone.utc)
+
+
+def _timestamp_sort_key(decision: Decision) -> datetime:
+    """Return a UTC-aware datetime sort key for a Decision."""
+    try:
+        return to_utc_datetime(decision.timestamp) or _EPOCH
+    except OverflowError:
+        ts = decision.timestamp
+        if isinstance(ts, datetime) and ts.year >= 9999:
+            return _MAX_UTC
+        return _EPOCH
 
 
 class DecisionQuery:
@@ -447,7 +463,7 @@ class DecisionQuery:
                         except KeyError:
                             continue
                 
-                decisions.sort(key=lambda d: d.timestamp, reverse=True)
+                decisions.sort(key=_timestamp_sort_key, reverse=True)
                 self.logger.info(f"Found {min(len(decisions), limit)} decisions in category {category}")
                 return decisions[:limit]
 
@@ -514,7 +530,7 @@ class DecisionQuery:
                         except KeyError:
                             continue
                 
-                decisions.sort(key=lambda d: d.timestamp, reverse=True)
+                decisions.sort(key=_timestamp_sort_key, reverse=True)
                 self.logger.info(f"Found {min(len(decisions), limit)} decisions about entity {entity_id}")
                 return decisions[:limit]
 
@@ -562,7 +578,11 @@ class DecisionQuery:
         Returns:
             List of decisions in time range
         """
-        if end <= start:
+        start_utc = to_utc_datetime(start)
+        end_utc = to_utc_datetime(end)
+        if start_utc is None or end_utc is None:
+            raise ValueError("Invalid start or end datetime")
+        if end_utc <= start_utc:
             raise ValueError("End time must be after start time")
         try:
             if type(self.graph_store) is ContextGraph:
@@ -571,26 +591,14 @@ class DecisionQuery:
                 for node in nodes:
                     metadata = node.get("metadata", {}).get("properties", node.get("metadata", {}))
                     ts_val = metadata.get("timestamp")
-                    if not ts_val:
+                    if not ts_val or not isinstance(ts_val, (str, datetime)):
                         continue
-                    
-                    if isinstance(ts_val, str):
-                        try:
-                            dt = datetime.fromisoformat(ts_val)
-                        except ValueError:
-                            continue
-                    elif isinstance(ts_val, datetime):
-                        dt = ts_val
-                    else:
-                        continue
-                    
-                    # Ensure dt is naive or both are aware
-                    if start.tzinfo is not None and dt.tzinfo is None:
-                        dt = dt.replace(tzinfo=start.tzinfo)
-                    elif start.tzinfo is None and dt.tzinfo is not None:
-                        dt = dt.replace(tzinfo=None)
 
-                    if start <= dt <= end:
+                    dt = to_utc_datetime(ts_val)
+                    if dt is None:
+                        continue
+
+                    if start_utc <= dt <= end_utc:
                         core_fields = {
                             "category", "scenario", "reasoning", "outcome", "confidence", 
                             "timestamp", "decision_maker", "reasoning_embedding", "node2vec_embedding"
@@ -604,7 +612,7 @@ class DecisionQuery:
                         except KeyError:
                             continue
                             
-                decisions.sort(key=lambda d: d.timestamp, reverse=True)
+                decisions.sort(key=_timestamp_sort_key, reverse=True)
                 self.logger.info(f"Found {min(len(decisions), limit)} decisions in time range")
                 return decisions[:limit]
 
@@ -616,8 +624,8 @@ class DecisionQuery:
             LIMIT $limit
             """
             results = self.graph_store.execute_query(query, {
-                "start": start,
-                "end": end,
+                "start": start_utc,
+                "end": end_utc,
                 "limit": limit
             })
             results = self._extract_records(results)
@@ -703,7 +711,7 @@ class DecisionQuery:
                                 queue.append((n_id, current_hop + 1))
                                 
                 # Sort by hop_count then timestamp desc
-                decisions.sort(key=lambda d: (d.metadata.get("hop_count", 0), -d.timestamp.timestamp()))
+                decisions.sort(key=lambda d: (d.metadata.get("hop_count", 0), -_timestamp_sort_key(d).timestamp()))
                 self.logger.info(f"Found {len(decisions)} decisions via multi-hop reasoning")
                 return decisions
 
