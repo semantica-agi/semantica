@@ -51,8 +51,8 @@ def _normalize_decimal_separators(number: str) -> str:
     if last_comma != -1:
         fraction = mantissa[last_comma + 1 :]
         dot_before = "." in mantissa[:last_comma]
-        decimal_comma = (fraction.isdigit() and len(fraction) != 3) or (
-            dot_before and not any(sep in fraction for sep in ".,")
+        decimal_comma = fraction.isdigit() and (
+            len(fraction) != 3 or dot_before
         )
         if decimal_comma:
             integer = mantissa[:last_comma].replace(".", "").replace(",", "")

@@ -46,6 +46,17 @@ class TestNumberNormalizer(unittest.TestCase):
         self.assertEqual(self.normalizer.normalize_number("1,234"), 1234)
         self.assertEqual(self.normalizer.normalize_number("1,234,567"), 1234567)
 
+    def test_normalize_number_trailing_comma_keeps_decimal_point(self):
+        cases = {
+            "123.45,": 123.45,
+            "$1,234.56,": 1234.56,
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertAlmostEqual(
+                    self.normalizer.normalize_number(value), expected
+                )
+
     def test_normalize_number_scientific_comma_exponent(self):
         self.assertEqual(self.normalizer.normalize_number("1e1,2"), 1e12)
 
