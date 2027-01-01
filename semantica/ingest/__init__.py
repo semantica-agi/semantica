@@ -331,6 +331,8 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "MongoConnector": (".mongo_ingestor", "MongoConnector"),
     # pandas DataFrame ingestion
     "PandasIngestor": (".pandas_ingestor", "PandasIngestor"),
+    "PaperPilotIngestor": (".paperpilot_ingestor", "PaperPilotIngestor"),
+    "PaperPilotData": (".paperpilot_ingestor", "PaperPilotData"),
     "PandasData": (".pandas_ingestor", "PandasData"),
 }
 
@@ -699,6 +701,9 @@ __all__ = [
     # pandas DataFrame ingestion
     "PandasIngestor",
     "PandasData",
+    # PaperPilot document ingestion
+    "PaperPilotIngestor",
+    "PaperPilotData",
     # Registry and Methods
     "MethodRegistry",
     "method_registry",
