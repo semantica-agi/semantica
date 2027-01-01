@@ -184,6 +184,65 @@ class TestConflictsModule(unittest.TestCase):
         self.assertTrue(result_conf.resolved)
         self.assertEqual(result_conf.resolved_value, 30)
 
+    def test_conflict_resolver_most_recent_missing_timestamp_never_wins(self):
+        # A source without a timestamp must not be resolved as "most recent"
+        # over one that has a real, newer timestamp. The fallback branch (used
+        # when any timestamp is missing/unparseable) compared raw values, and
+        # str(None) == "None" sorts above ISO date strings ("N" > "2"), so the
+        # timestamp-less source silently won.
+        resolver = ConflictResolver()
+
+        # Missing timestamp first, real newer timestamp second.
+        conflict = Conflict(
+            conflict_id="c1",
+            conflict_type=ConflictType.VALUE_CONFLICT,
+            property_name="title",
+            conflicting_values=["no_ts", "real_ts"],
+            sources=[
+                {"document": "doc_none", "metadata": {}},
+                {"document": "doc_real", "metadata": {"timestamp": "2025-06-01T00:00:00+00:00"}},
+            ],
+        )
+        result = resolver.resolve_conflict(conflict, strategy="most_recent")
+        self.assertTrue(result.resolved)
+        self.assertEqual(result.resolved_value, "real_ts")
+
+        # Real older timestamp first, missing timestamp second: the real one wins.
+        conflict2 = Conflict(
+            conflict_id="c2",
+            conflict_type=ConflictType.VALUE_CONFLICT,
+            property_name="title",
+            conflicting_values=["real_ts", "no_ts"],
+            sources=[
+                {"document": "doc_real", "metadata": {"timestamp": "2020-01-01T00:00:00+00:00"}},
+                {"document": "doc_none", "metadata": {}},
+            ],
+        )
+        result2 = resolver.resolve_conflict(conflict2, strategy="most_recent")
+        self.assertTrue(result2.resolved)
+        self.assertEqual(result2.resolved_value, "real_ts")
+
+    def test_conflict_resolver_most_recent_mixed_missing_and_unparseable(self):
+        # With several sources, a missing timestamp must not crowd out the real
+        # newest one when the fallback branch kicks in for an unparseable value.
+        resolver = ConflictResolver()
+
+        conflict = Conflict(
+            conflict_id="c3",
+            conflict_type=ConflictType.VALUE_CONFLICT,
+            property_name="title",
+            conflicting_values=["old", "new", "none_a", "none_b"],
+            sources=[
+                {"document": "d0", "metadata": {"timestamp": "2020-01-01T00:00:00+00:00"}},
+                {"document": "d1", "metadata": {"timestamp": "2025-01-01T00:00:00+00:00"}},
+                {"document": "d2", "metadata": {}},
+                {"document": "d3", "metadata": {"timestamp": "0000-00-00"}},
+            ],
+        )
+        result = resolver.resolve_conflict(conflict, strategy="most_recent")
+        self.assertTrue(result.resolved)
+        self.assertEqual(result.resolved_value, "new")
+
     def test_conflict_analyzer(self):
         analyzer = ConflictAnalyzer()
 
