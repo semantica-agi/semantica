@@ -116,7 +116,7 @@ Main Functions:
 Example Usage:
     >>> from semantica.parse.methods import parse_document, parse_web_content, parse_json
     >>> doc = parse_document("document.pdf", method="default")
-    >>> web = parse_web_content("https://example.com", method="default")
+    >>> web = parse_web_content("page.html", method="default")
     >>> data = parse_json("data.json", method="default")
 """
 
@@ -274,7 +274,9 @@ def parse_web_content(
     This is a user-friendly wrapper that parses web content using the specified method.
 
     Args:
-        content: Web content or file path
+        content: Web content or file path. Not a URL -- nothing here fetches;
+            retrieve the page first (for example with
+            ``semantica.ingest.WebIngestor.ingest_url``) and pass its HTML.
         content_type: Content type ("html", "xml")
         base_url: Base URL for resolving relative links
         method: Parsing method (default: "default")
@@ -291,7 +293,7 @@ def parse_web_content(
 
     Examples:
         >>> from semantica.parse.methods import parse_web_content
-        >>> web = parse_web_content("https://example.com", method="default")
+        >>> web = parse_web_content("<html><body><p>Hi</p></body></html>")
         >>> html = parse_web_content("page.html", content_type="html", method="default")
     """
     custom_method = method_registry.get("web", method)

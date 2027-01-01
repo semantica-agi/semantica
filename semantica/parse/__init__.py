@@ -108,16 +108,16 @@ Convenience Functions:
 Example Usage:
     >>> from semantica.parse import parse_document, parse_web_content, parse_json
     >>> doc = parse_document("document.pdf", method="default")
-    >>> web = parse_web_content("https://example.com", method="default")
+    >>> web = parse_web_content("page.html", method="default")
     >>> data = parse_json("data.json", method="default")
     
     >>> from semantica.parse import DocumentParser, WebParser, StructuredDataParser
     >>> doc_parser = DocumentParser()
     >>> text = doc_parser.parse_document("document.pdf")
     >>> web_parser = WebParser()
-    >>> content = web_parser.parse_html("https://example.com")
+    >>> content = web_parser.parse_web_content("page.html")
     >>> data_parser = StructuredDataParser()
-    >>> data = data_parser.parse_json("data.json")
+    >>> data = data_parser.parse_data("data.json")
 
 Author: Semantica Contributors
 License: MIT
